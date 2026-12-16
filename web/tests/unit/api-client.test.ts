@@ -1,0 +1,331 @@
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  executeChaosRun,
+  OfflineChaosSimulator,
+  type ChaosRunnerState,
+} from "../../src/lib/api-client";
+import { PRESET_IDS } from "../../src/lib/contracts";
+import { PRESETS } from "../../src/lib/fixtures";
+import { computeLedgerEventHash, GENESIS_PREV_HASH } from "../../src/lib/sha256";
+
+function jsonResp(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("contracts & presets parity", () => {
+  it("matches contracts/presets.v1.json preset_ids and spans", () => {
+    const raw = fs.readFileSync(
+      path.resolve(__dirname, "../../../contracts/presets.v1.json"),
+      "utf-8",
+    );
+    const parsed = JSON.parse(raw) as {
+      presets: Array<{ preset_id: string }>;
+    };
+    expect(parsed.presets.map((p) => p.preset_id)).toEqual([...PRESET_IDS]);
+    expect(PRESETS.map((p) => p.preset_id)).toEqual([...PRESET_IDS]);
+  });
+
+  it("computes deterministic veriledger.v1 SHA-256 hash", () => {
+    const digest = computeLedgerEventHash({
+      seq: 1,
+      run_id: "run-http500-0001",
+      preset_id: "preset-http-500-burst",
+      idempotency_key: "idem-9f8e7d6c5b4a3210",
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+      verdict: "PASS",
+      prev_hash: GENESIS_PREV_HASH,
+    });
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe("202 warming_up polling state machine", () => {
+  const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+  const traceparent = `00-${traceId}-00f067aa0ba902b7-01`;
+
+  const completedPayload = {
+    schema: "actguard.v1",
+    run_id: "run-test-0001",
+    preset_id: "preset-cold-start-202",
+    status: "completed",
+    idempotent_replay: false,
+    trace_id: traceId,
+    traceparent,
+    fault_injected: { kind: "cold_start_202" },
+    oracle_verdict: {
+      verdict: "PASS",
+      oracle_mode: "exogenous_deterministic",
+      assertions: [
+        {
+          name: "non_blocking_202_contract",
+          passed: true,
+          expected: "HTTP 202 retry_after_ms=3000",
+          actual: "HTTP 202 retry_after_ms=3000",
+        },
+      ],
+    },
+    ledger_head: {
+      seq: 1,
+      event_hash: `sha256:${"a".repeat(64)}`,
+      prev_hash: GENESIS_PREV_HASH,
+    },
+    spans_recorded: 4,
+  };
+
+  it("handles phase=edge_wake by polling /api/readyz then replaying POST /api/chaos/run once", async () => {
+    const calls: string[] = [];
+    const states: string[] = [];
+    let postCount = 0;
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calls.push(url);
+
+      if (url.endsWith("/api/chaos/run")) {
+        postCount += 1;
+        if (postCount === 1) {
+          return jsonResp(202, {
+            status: "warming_up",
+            phase: "edge_wake",
+            retry_after_ms: 3000,
+            attempt: 1,
+            trace_id: traceId,
+            idempotency_key: "idem-edge-wake-01",
+          });
+        }
+        return jsonResp(200, completedPayload);
+      }
+      if (url.endsWith("/api/readyz")) {
+        return jsonResp(200, { ready: true, wake_state: "ready" });
+      }
+      if (url.includes("/api/spans")) {
+        return jsonResp(200, {
+          schema: "actguard.v1",
+          total_in_ring: 1,
+          ring_max: 5000,
+          spans: [],
+        });
+      }
+      if (url.includes("/api/ledger")) {
+        return jsonResp(200, {
+          schema: "veriledger.v1",
+          total_events: 0,
+          chain_intact: true,
+          head_hash: GENESIS_PREV_HASH,
+          events: [],
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+
+    const result = await executeChaosRun(
+      {
+        preset_id: "preset-cold-start-202",
+        idempotency_key: "idem-edge-wake-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: true,
+        traceparent,
+      },
+      {
+        fetchImpl: fakeFetch,
+        sleepImpl: async () => undefined,
+        onStateChange: (s: ChaosRunnerState) => states.push(s.status),
+      },
+    );
+
+    expect(result.status).toBe("completed");
+    expect(postCount).toBe(2);
+    expect(calls).toContain("/api/readyz");
+    expect(states).toEqual(["requesting", "warming_up", "completed"]);
+  });
+
+  it("handles phase=engine_warmup by polling GET /api/chaos/runs/{key}", async () => {
+    const calls: string[] = [];
+    let pollCount = 0;
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calls.push(url);
+
+      if (url.endsWith("/api/chaos/run")) {
+        return jsonResp(202, {
+          status: "warming_up",
+          phase: "engine_warmup",
+          retry_after_ms: 3000,
+          attempt: 1,
+          trace_id: traceId,
+          idempotency_key: "idem-engine-warm-01",
+        });
+      }
+      if (url.endsWith("/api/chaos/runs/idem-engine-warm-01")) {
+        pollCount += 1;
+        if (pollCount === 1) {
+          return jsonResp(202, {
+            status: "warming_up",
+            phase: "engine_warmup",
+            retry_after_ms: 3000,
+            attempt: 2,
+            trace_id: traceId,
+            idempotency_key: "idem-engine-warm-01",
+          });
+        }
+        return jsonResp(200, completedPayload);
+      }
+      if (url.includes("/api/spans")) {
+        return jsonResp(200, {
+          schema: "actguard.v1",
+          total_in_ring: 0,
+          ring_max: 5000,
+          spans: [],
+        });
+      }
+      if (url.includes("/api/ledger")) {
+        return jsonResp(200, {
+          schema: "veriledger.v1",
+          total_events: 0,
+          chain_intact: true,
+          head_hash: GENESIS_PREV_HASH,
+          events: [],
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const result = await executeChaosRun(
+      {
+        preset_id: "preset-cold-start-202",
+        idempotency_key: "idem-engine-warm-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: true,
+        traceparent,
+      },
+      {
+        fetchImpl: fakeFetch,
+        sleepImpl: async () => undefined,
+      },
+    );
+
+    expect(result.status).toBe("completed");
+    expect(pollCount).toBe(2);
+    expect(calls.filter((c) => c.endsWith("/api/chaos/run"))).toHaveLength(1);
+  });
+
+  it("caps retries at maxAttempts to prevent infinite 60s hangs", async () => {
+    const fakeFetch: typeof fetch = async () =>
+      jsonResp(202, {
+        status: "warming_up",
+        phase: "engine_warmup",
+        retry_after_ms: 3000,
+        attempt: 1,
+        trace_id: traceId,
+        idempotency_key: "idem-never-ready-01",
+      });
+
+    const result = await executeChaosRun(
+      {
+        preset_id: "preset-cold-start-202",
+        idempotency_key: "idem-never-ready-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: true,
+        traceparent,
+      },
+      {
+        fetchImpl: fakeFetch,
+        sleepImpl: async () => undefined,
+        maxAttempts: 3,
+      },
+    );
+
+    expect(result.status).toBe("error");
+    expect(result.error).toContain("exceeded max 3 attempts");
+  });
+
+  it("supports clean AbortController cancellation during warm-up sleep", async () => {
+    const controller = new AbortController();
+
+    const fakeFetch: typeof fetch = async () =>
+      jsonResp(202, {
+        status: "warming_up",
+        phase: "engine_warmup",
+        retry_after_ms: 3000,
+        attempt: 1,
+        trace_id: traceId,
+        idempotency_key: "idem-cancel-01",
+      });
+
+    const runPromise = executeChaosRun(
+      {
+        preset_id: "preset-cold-start-202",
+        idempotency_key: "idem-cancel-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: true,
+        traceparent,
+      },
+      {
+        fetchImpl: fakeFetch,
+        signal: controller.signal,
+        onStateChange: (s) => {
+          if (s.status === "warming_up") {
+            controller.abort();
+          }
+        },
+      },
+    );
+
+    const result = await runPromise;
+    expect(result.status).toBe("cancelled");
+  });
+});
+
+describe("OfflineChaosSimulator", () => {
+  it("enforces zero double-writes and rejects key reuse with mismatched preset", async () => {
+    const sim = new OfflineChaosSimulator();
+    const initialLen = sim.getLedger().length;
+
+    const first = await sim.run(
+      {
+        preset_id: "preset-duplicate-webhook",
+        idempotency_key: "idem-dup-check-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: false,
+      },
+      { warmupMs: 0, sleepImpl: async () => undefined },
+    );
+
+    expect(first.status).toBe("completed");
+    expect(first.result?.idempotent_replay).toBe(false);
+    expect(sim.getLedger().length).toBe(initialLen + 1);
+
+    const replay = await sim.run(
+      {
+        preset_id: "preset-duplicate-webhook",
+        idempotency_key: "idem-dup-check-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: false,
+      },
+      { warmupMs: 0, sleepImpl: async () => undefined },
+    );
+
+    expect(replay.status).toBe("completed");
+    expect(replay.result?.idempotent_replay).toBe(true);
+    expect(sim.getLedger().length).toBe(initialLen + 1);
+
+    const mismatch = await sim.run(
+      {
+        preset_id: "preset-tamper-reject",
+        idempotency_key: "idem-dup-check-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: false,
+      },
+      { warmupMs: 0, sleepImpl: async () => undefined },
+    );
+
+    expect(mismatch.status).toBe("error");
+    expect(mismatch.error).toContain("IDEMPOTENCY_KEY_MISMATCH");
+  });
+});

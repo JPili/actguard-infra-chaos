@@ -1,0 +1,128 @@
+import { expect, test } from "@playwright/test";
+
+const HOOK_STATES = [
+  "default",
+  "warming_up",
+  "oracle_pass",
+  "waterfall_inspect",
+] as const;
+
+const VIEWPORTS = [
+  { name: "desktop-1440", width: 1440, height: 900 },
+  { name: "mobile-390", width: 390, height: 844 },
+] as const;
+
+test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
+  for (const vp of VIEWPORTS) {
+    for (const state of HOOK_STATES) {
+      test(`renders ?state=${state} cleanly at ${vp.name} with 0 console errors and 0 overflow`, async ({
+        page,
+      }) => {
+        const consoleErrors: string[] = [];
+        const pageErrors: string[] = [];
+
+        page.on("console", (msg) => {
+          if (msg.type() === "error") {
+            consoleErrors.push(msg.text());
+          }
+        });
+        page.on("pageerror", (err) => {
+          pageErrors.push(err.message);
+        });
+
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto(`/?state=${state}`, { waitUntil: "networkidle" });
+        await page.waitForSelector(`[data-console-state="${state}"]`);
+
+        await expect(
+          page.getByRole("heading", { name: "ActGuard Chaos & Trace Console" }),
+        ).toBeVisible();
+
+        if (state === "warming_up") {
+          await expect(page.getByTestId("warmup-banner")).toContainText(
+            "202 Accepted",
+          );
+          await expect(page.getByTestId("cancel-warmup-btn")).toBeVisible();
+        } else if (state === "oracle_pass") {
+          await expect(page.getByTestId("oracle-verdict-badge")).toContainText(
+            "PASS",
+          );
+          await expect(page.getByTestId("replay-badge")).toContainText(
+            "0 NEW WRITES",
+          );
+        } else if (state === "waterfall_inspect") {
+          await expect(page.getByTestId("span-inspector")).toContainText(
+            "[REDACTED]",
+          );
+        } else {
+          await expect(page.getByTestId("trace-waterfall")).toBeVisible();
+          await expect(page.getByTestId("artifact-explorer")).toBeVisible();
+        }
+
+        const overflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth >
+            document.documentElement.clientWidth,
+        );
+        expect(overflow).toBe(false);
+        expect(consoleErrors).toEqual([]);
+        expect(pageErrors).toEqual([]);
+      });
+    }
+  }
+
+  test("supports full interactive chaos run, 202 warm-up, idempotent replay, span drill-down, artifact tabs, and keyboard navigation", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") {
+        consoleErrors.push(msg.text());
+      }
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    // 1. Select preset-cold-start-202 and trigger 202 warming_up -> completed
+    await page.getByTestId("preset-item-preset-cold-start-202").click();
+    await page.getByTestId("run-preset-btn").click();
+    await expect(page.getByTestId("warmup-banner")).toContainText(
+      "202 Accepted",
+    );
+    await expect(page.getByTestId("oracle-verdict-banner")).toContainText(
+      "preset-cold-start-202",
+      { timeout: 10_000 },
+    );
+
+    // 2. Replay same idempotency_key to prove 0 double-writes
+    await page.getByTestId("replay-preset-btn").click();
+    await expect(page.getByTestId("replay-badge")).toContainText(
+      "IDEMPOTENT REPLAY",
+    );
+
+    // 3. Click a waterfall span row via keyboard and inspect attributes
+    const firstSpan = page.getByTestId("span-row-edge.gate.wake");
+    await firstSpan.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("span-inspector")).toContainText("[REDACTED]");
+
+    // 4. Switch Artifact Explorer tabs via keyboard/click
+    await page.getByTestId("artifact-tab-gcp").click();
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "infra/gcp/main.tf",
+    );
+    await page.getByTestId("artifact-tab-presets").click();
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "preset-http-500-burst",
+    );
+
+    // 5. Verify Tab navigation works across controls
+    await page.keyboard.press("Tab");
+    const hasFocusedElement = await page.evaluate(
+      () => document.activeElement !== document.body,
+    );
+    expect(hasFocusedElement).toBe(true);
+    expect(consoleErrors).toEqual([]);
+  });
+});

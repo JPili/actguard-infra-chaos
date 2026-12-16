@@ -1,0 +1,8 @@
+apiVersion: v2
+name: actguard
+description: ActGuard Chaos Engine & Pure-HTTP OTel Collector Helm Chart
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# Pod security defaults: runAsNonRoot=true, runAsUser=10001, readOnlyRootFilesystem=true
+# Includes PDB, HPA (autoscaling/v2), and default-deny NetworkPolicy

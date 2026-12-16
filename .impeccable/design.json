@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T23:16:00Z",
+  "title": "Design System: ActGuard Chaos & Trace Console",
+  "extensions": {
+    "colorMeta": {
+      "cobalt-signal": {
+        "role": "primary",
+        "displayName": "Cobalt Signal",
+        "canonical": "#0f62fe",
+        "tonalRamp": ["#061c47", "#082e75", "#0a4ad1", "#0f62fe", "#4589ff", "#78a9ff", "#adc9ff", "#edf4ff"]
+      },
+      "mineral-slate": {
+        "role": "neutral",
+        "displayName": "Mineral Slate",
+        "canonical": "#111822",
+        "tonalRamp": ["#0a0e14", "#111822", "#1b2534", "#2b384c", "#414e62", "#9aa6b8", "#d0d7e2", "#f3f5f8"]
+      },
+      "mineral-paper": {
+        "role": "neutral",
+        "displayName": "Mineral Paper",
+        "canonical": "#f3f5f8",
+        "tonalRamp": ["#111822", "#2b384c", "#556277", "#9aa6b8", "#d0d7e2", "#e8edf4", "#f3f5f8", "#ffffff"]
+      },
+      "emerald-pass": {
+        "role": "semantic",
+        "displayName": "Instrument Emerald",
+        "canonical": "#0d7a5f",
+        "tonalRamp": ["#042f24", "#064737", "#085c47", "#0d7a5f", "#249c7d", "#5bbfa5", "#9cd9c6", "#ecf8f3"]
+      },
+      "amber-warmup": {
+        "role": "semantic",
+        "displayName": "Amber Warm-Up",
+        "canonical": "#b45309",
+        "tonalRamp": ["#451a03", "#6b2b05", "#8a3d05", "#b45309", "#d97706", "#f59e0b", "#f3cc8a", "#fef6e7"]
+      },
+      "crimson-fail": {
+        "role": "semantic",
+        "displayName": "Fault Crimson",
+        "canonical": "#c81e1e",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#c81e1e", "#ef4444", "#f87171", "#f5b4b4", "#fef1f1"]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Shell Title",
+        "purpose": "Top utility bar primary console heading."
+      },
+      "title": {
+        "displayName": "Pane Heading",
+        "purpose": "Header bar titles for workbench panes."
+      },
+      "body": {
+        "displayName": "UI Body",
+        "purpose": "Preset descriptions, banner text, and table rows."
+      },
+      "label": {
+        "displayName": "Field & Column Label",
+        "purpose": "Form control labels, metric labels, and table headers."
+      },
+      "mono": {
+        "displayName": "Tabular Telemetry Mono",
+        "purpose": "W3C traceparent, span IDs, nanosecond timings, SHA-256 digests, and manifests."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-transition",
+        "value": "150ms ease",
+        "purpose": "Crisp background and border feedback on button, row, and tab states."
+      },
+      {
+        "name": "progress-tick",
+        "value": "180ms linear",
+        "purpose": "Smooth 202 warm-up countdown progress bar update."
+      }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "390px" },
+      { "name": "tablet-stack", "value": "860px" },
+      { "name": "workbench-collapse", "value": "1024px" },
+      { "name": "trace-split-collapse", "value": "1180px" },
+      { "name": "desktop-max", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Triggers the selected deterministic chaos preset from the runner rail.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"6 4 20 12 6 20 6 4\"/></svg>Run Selected Preset</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; background-color: var(--accent-signal, #0f62fe); color: #ffffff; border: 1px solid var(--accent-signal, #0f62fe); border-radius: var(--radius-xs, 2px); font-size: 0.8125rem; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background-color: var(--accent-signal-hover, #0a4ad1); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent-signal, #0f62fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Replay Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Replays the active idempotency key to prove zero double-writes.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 1 0 3-6.7L3 8\"/><path d=\"M3 3v5h5\"/></svg>Replay Same Key</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; background-color: var(--bg-surface, #ffffff); color: var(--ink-primary, #111822); border: 1px solid var(--border-strong, #9aa6b8); border-radius: var(--radius-xs, 2px); font-size: 0.8125rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-btn-secondary:hover { background-color: var(--bg-hover, #eef2f8); border-color: var(--ink-primary, #111822); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--accent-signal, #0f62fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Idempotency Key Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Monospace input for^[a-zA-Z0-9_-]{8,64}$ idempotency keys.",
+      "html": "<input type=\"text\" class=\"ds-input-key\" value=\"idem-http500-demo01\" aria-label=\"Idempotency Key\" />",
+      "css": ".ds-input-key { padding: 7px 10px; background-color: var(--bg-surface, #ffffff); color: var(--ink-primary, #111822); border: 1px solid var(--border-strong, #9aa6b8); border-radius: var(--radius-xs, 2px); font-family: ui-monospace, monospace; font-size: 0.75rem; caret-color: var(--accent-signal, #0f62fe); } .ds-input-key:focus-visible { outline: 2px solid var(--accent-signal, #0f62fe); outline-offset: 2px; }"
+    },
+    {
+      "name": "Semantic Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-pass",
+      "description": "Deterministic PASS, 202 WARMUP, and FAIL status chips.",
+      "html": "<div style=\"display:flex;gap:8px;\"><span class=\"ds-badge ds-badge-pass\">PASS</span><span class=\"ds-badge ds-badge-warn\">HTTP 202 · engine_warmup</span><span class=\"ds-badge ds-badge-fail\">ERROR</span></div>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 2px; font-size: 0.6875rem; font-weight: 600; border: 1px solid transparent; } .ds-badge-pass { background: #ecf8f3; color: #085c47; border-color: #9cd9c6; } .ds-badge-warn { background: #fef6e7; color: #8a3d05; border-color: #f3cc8a; } .ds-badge-fail { background: #fef1f1; color: #991b1b; border-color: #f5b4b4; }"
+    },
+    {
+      "name": "Artifact Category Tab Strip",
+      "kind": "nav",
+      "refersTo": "pane-surface",
+      "description": "Underline tab navigation across Helm, OpenTofu, Docker, and Presets.",
+      "html": "<div class=\"ds-tab-strip\"><button type=\"button\" class=\"ds-tab ds-tab-active\">Helm Chart</button><button type=\"button\" class=\"ds-tab\">GCP OpenTofu</button></div>",
+      "css": ".ds-tab-strip { display: flex; background: #e8edf4; border-bottom: 1px solid #d0d7e2; padding: 0 12px; } .ds-tab { padding: 9px 14px; background: transparent; color: #414e62; border: 0; border-bottom: 2px solid transparent; font-size: 0.8125rem; font-weight: 600; cursor: pointer; } .ds-tab:hover { color: #111822; } .ds-tab-active { color: #0a4ad1; border-bottom-color: #0f62fe; background: #ffffff; }"
+    },
+    {
+      "name": "Trace Waterfall Span Row",
+      "kind": "custom",
+      "refersTo": "pane-surface",
+      "description": "Interactive span timeline row linking nanosecond span bars to inspector drill-down.",
+      "html": "<button type=\"button\" class=\"ds-wf-row\"><span class=\"ds-wf-name\">target.attempt#4</span><span class=\"ds-wf-track\"><span class=\"ds-wf-bar\" style=\"left:66%;width:14%;\"></span></span><span class=\"ds-wf-dur\">6.20 ms</span></button>",
+      "css": ".ds-wf-row { display: grid; grid-template-columns: 160px 1fr 72px; align-items: center; gap: 12px; width: 100%; padding: 9px 16px; background: #ffffff; border: 0; border-bottom: 1px solid #d0d7e2; cursor: pointer; text-align: left; } .ds-wf-row:hover { background: #eef2f8; } .ds-wf-row:focus-visible { outline: 2px solid #0f62fe; outline-offset: -2px; } .ds-wf-name { font-family: ui-monospace, monospace; font-size: 0.75rem; font-weight: 600; color: #111822; } .ds-wf-track { position: relative; height: 14px; background: #e8edf4; border: 1px solid #d0d7e2; border-radius: 2px; } .ds-wf-bar { position: absolute; top: 1px; bottom: 1px; background: #0f62fe; border-radius: 1px; } .ds-wf-dur { font-family: ui-monospace, monospace; font-size: 0.75rem; font-weight: 600; color: #414e62; text-align: right; font-variant-numeric: tabular-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Industrial Telemetry Bench",
+    "overview": "The ActGuard Chaos & Trace Console is built as a daylight-legible industrial telemetry instrument. Rather than dark-neon security theater or floating marketing cards, it pairs a deep mineral-slate utility shell with crisp white instrument panes on a cool mineral-paper canvas, separated strictly by 1px hairline rules. Every visual element earns its place by surfacing live wire-contract state: 202 cold-start recovery timers, exogenous oracle assertions, veriledger.v1 SHA-256 chain hashes, W3C OTel span waterfalls, and self-hosting IaC manifests.\n\nThe surface avoids kickers or eyebrows above headings, decorative section numbers, gradient typography, nested cards, and emoji icons. Color carries strict semantic responsibility: one primary signal accent drives active selection and execution, while emerald, amber, and crimson are reserved exclusively for deterministic pass, warm-up, and fault states.",
+    "keyCharacteristics": [
+      "Cool slate-mineral daylight workbench anchored by a dark mineral-slate utility header.",
+      "Zero drop shadows or elevated card stacks; structural clarity via 1px hairline borders and tonal rail washes.",
+      "System workhorse sans for controls and prose, paired strictly with tabular-nums monospace for trace IDs, nanosecond timings, SHA-256 hashes, and manifest payloads.",
+      "Immediate pre-hydrated baseline telemetry with inline drill-down inspection and zero modal interruptions."
+    ],
+    "rules": [
+      {
+        "name": "The Semantic-Only Color Rule",
+        "body": "Emerald (emerald-pass), amber (amber-warmup), and crimson (crimson-fail) appear strictly on deterministic oracle verdicts, 202 warming_up banners, [REDACTED] attribute badges, and ERROR trace spans; inactive controls never wear full-saturation status fills.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single-Signal Accent Rule",
+        "body": "Cobalt Signal is reserved for primary actions, active selections, focus outlines, and text selection highlights (::selection) so the operator's eye tracks state changes without visual competition.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Measurement Rule",
+        "body": "Monospace typography with font-variant-numeric: tabular-nums is restricted to machine identifiers, timings, byte counts, and hashes; UI navigation, buttons, and prose stay in the system sans face.",
+        "section": "typography"
+      },
+      {
+        "name": "The Zero-Shadow Hairline Rule",
+        "body": "Panes never cast ambient or offset shadows and never nest bordered cards inside bordered cards; internal subdivisions use flush 1px top/bottom row dividers.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use tabular-nums monospace strictly on IDs, nanosecond timings, SHA-256 digests, and manifest code.",
+      "Do surface 202 warming_up retry countdowns, target endpoints, and cancellation inline with aria-live=\"polite\".",
+      "Do maintain min-width: 0 on all grid/flex containers and overflow-x: auto inside code/table wrappers to prevent horizontal page overflow at 390px.",
+      "Do author consistent 1.75px-stroke inline SVGs for every status or action icon."
+    ],
+    "donts": [
+      "Don't add kickers, uppercase eyebrow labels above headings, or 01 / 02 section numbers.",
+      "Don't nest bordered cards inside other bordered cards or apply one-sided vertical accent stripes (border-left: 3px solid ...) on rounded boxes.",
+      "Don't import remote fonts (fonts.googleapis.com), gradient text fills, or Unicode emojis.",
+      "Don't block telemetry inspection behind modal dialogs or 60-second uninterruptible fetch spinners."
+    ]
+  }
+}

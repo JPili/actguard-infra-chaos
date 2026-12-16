@@ -1,0 +1,38 @@
+{
+  "schema": "actguard.manifests.v1",
+  "total": 4,
+  "manifests": [
+    {
+      "id": "charts__actguard__Chart.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/Chart.yaml",
+      "public_path": "/manifests/charts/actguard/Chart.yaml",
+      "bytes": 286,
+      "sha256": "preview-m3-helm-chart"
+    },
+    {
+      "id": "infra__gcp__main.tf",
+      "category": "gcp",
+      "source_path": "infra/gcp/main.tf",
+      "public_path": "/manifests/infra/gcp/main.tf",
+      "bytes": 612,
+      "sha256": "preview-m3-gcp-tofu"
+    },
+    {
+      "id": "infra__aws__main.tf",
+      "category": "aws",
+      "source_path": "infra/aws/main.tf",
+      "public_path": "/manifests/infra/aws/main.tf",
+      "bytes": 590,
+      "sha256": "preview-m3-aws-tofu"
+    },
+    {
+      "id": "docker__Dockerfile",
+      "category": "docker",
+      "source_path": "docker/Dockerfile",
+      "public_path": "/manifests/docker/Dockerfile",
+      "bytes": 548,
+      "sha256": "preview-m3-docker"
+    }
+  ]
+}
