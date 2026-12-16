@@ -1,0 +1,111 @@
+{{- if .Values.testPostgres.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "actguard.testPostgresName" . }}
+  labels:
+    {{- include "actguard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test-postgres
+type: Opaque
+stringData:
+  POSTGRES_DB: {{ .Values.testPostgres.database | quote }}
+  POSTGRES_USER: {{ .Values.testPostgres.user | quote }}
+  POSTGRES_PASSWORD: {{ .Values.testPostgres.password | quote }}
+  DATABASE_URL: {{ printf "postgresql://%s:%s@%s:%d/%s" .Values.testPostgres.user .Values.testPostgres.password (include "actguard.testPostgresName" .) (int .Values.testPostgres.port) .Values.testPostgres.database | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "actguard.testPostgresName" . }}
+  labels:
+    {{- include "actguard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test-postgres
+spec:
+  type: ClusterIP
+  ports:
+    - name: postgres
+      port: {{ .Values.testPostgres.port }}
+      targetPort: postgres
+      protocol: TCP
+  selector:
+    app.kubernetes.io/component: test-postgres
+    app.kubernetes.io/instance: {{ .Release.Name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "actguard.testPostgresName" . }}
+  labels:
+    {{- include "actguard.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: test-postgres
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: test-postgres
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: "{{ .Values.testPostgres.image.repository }}:{{ .Values.testPostgres.image.tag }}"
+          imagePullPolicy: {{ .Values.testPostgres.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: postgres
+              containerPort: {{ .Values.testPostgres.port }}
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: {{ include "actguard.testPostgresName" . }}
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - {{ .Values.testPostgres.user }}
+                - -d
+                - {{ .Values.testPostgres.database }}
+            initialDelaySeconds: 2
+            periodSeconds: 3
+            timeoutSeconds: 2
+            failureThreshold: 10
+          resources:
+            {{- toYaml .Values.testPostgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+            - name: pgrun
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: pgdata
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: pgrun
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+{{- end }}

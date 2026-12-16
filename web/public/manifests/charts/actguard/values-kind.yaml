@@ -1,0 +1,49 @@
+# 3-node kind chaos overlay: shared ACID Postgres across pod kills,
+# bounded memory <= 512Mi, fast probes, fixed 3 replicas (HPA disabled).
+replicaCount: 3
+
+image:
+  repository: ghcr.io/jpili/actguard-infra-chaos
+  tag: "kind-test"
+  pullPolicy: IfNotPresent
+
+probes:
+  liveness:
+    path: /healthz
+    port: 8000
+    initialDelaySeconds: 2
+    periodSeconds: 3
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    port: 8000
+    initialDelaySeconds: 2
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 250m
+    memory: 384Mi
+
+pdb:
+  enabled: true
+  minAvailable: null
+  maxUnavailable: 1
+
+hpa:
+  enabled: false
+
+networkPolicy:
+  enabled: true
+
+otelCollector:
+  enabled: true
+
+testPostgres:
+  enabled: true

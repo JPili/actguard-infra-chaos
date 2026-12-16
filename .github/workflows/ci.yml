@@ -1,0 +1,408 @@
+name: actguard-infra-chaos CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  python-engine:
+    name: Python Chaos Engine & Offline Benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install chaos-engine and dev dependencies
+        run: |
+          python3 -B -m pip install --no-cache-dir -U pip
+          python3 -B -m pip install --no-cache-dir -e services/chaos-engine
+          python3 -B -m pip install --no-cache-dir -r services/chaos-engine/requirements-dev.txt
+
+      - name: Verify zero grpcio dependency
+        run: |
+          ! grep -qi 'grpcio' services/chaos-engine/pyproject.toml
+          ! python3 -B -m pip list | grep -qi 'grpcio'
+
+      - name: Run pytest
+        run: python3 -B -m pytest services/chaos-engine/tests -v
+
+      - name: Run ruff, mypy --strict, and bandit
+        run: |
+          ruff check services/chaos-engine
+          mypy --strict services/chaos-engine/app
+          bandit -r services/chaos-engine/app
+
+      - name: Run offline ASGI benchmark smoke
+        run: python3 -B benchmarks/bench_local.py
+
+  web-edge:
+    name: Edge Gateway & Static Console (TS, Vitest, Next Export, Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Test Edge Gateway (tsc + vitest)
+        working-directory: edge
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc --noEmit --strict
+          npx vitest run
+
+      - name: Build & Test Static Console (tsc + vitest + next build + Playwright E2E)
+        working-directory: web
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
+          npx tsc --noEmit --strict
+          npx vitest run
+          npm run build
+          if [ ! -x /usr/bin/google-chrome ]; then
+            sudo apt-get update && sudo apt-get install -y chromium-browser || npx playwright install chromium
+          fi
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npx playwright test
+
+  impeccable-verify:
+    name: Verify Impeccable Design System Artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python3 -B -m pip install --no-cache-dir pyyaml
+
+      - name: Validate PRODUCT.md, DESIGN.md, and .impeccable/*
+        run: |
+          python3 -B - <<'PY'
+          import json
+          import pathlib
+          import yaml
+
+          root = pathlib.Path(".")
+          product = (root / "PRODUCT.md").read_text(encoding="utf-8")
+          assert "<!-- impeccable:product-schema 1 -->" in product, "Missing product-schema marker"
+
+          design_raw = (root / "DESIGN.md").read_text(encoding="utf-8")
+          assert design_raw.startswith("---\n"), "DESIGN.md missing YAML frontmatter"
+          _, fm_text, body = design_raw.split("---\n", 2)
+          fm = yaml.safe_load(fm_text)
+          for key in ("colors", "typography", "rounded", "spacing", "components"):
+              assert key in fm, f"DESIGN.md frontmatter missing {key}"
+          for section in (
+              "## Overview",
+              "## Colors",
+              "## Typography",
+              "## Layout",
+              "## Elevation & Depth",
+              "## Shapes",
+              "## Components",
+              "## Do's and Don'ts",
+          ):
+              assert section in body, f"DESIGN.md missing section: {section}"
+
+          cfg = json.loads((root / ".impeccable/config.json").read_text(encoding="utf-8"))
+          assert cfg.get("buildPath") == "code"
+
+          surface = (root / ".impeccable/surfaces/console.md").read_text(encoding="utf-8")
+          assert "Operate" in surface and "## Direction contract" in surface
+
+          design_json = json.loads((root / ".impeccable/design.json").read_text(encoding="utf-8"))
+          assert design_json.get("schemaVersion") == 2
+          print("impeccable-verify: PASS")
+          PY
+
+  iac-validate:
+    name: Helm, OpenTofu, TFLint, Checkov & Workflow Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.16.3"
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.8.8"
+
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: "v0.54.0"
+
+      - name: Install kubeconform, checkov, pyyaml, and actionlint
+        run: |
+          python3 -B -m pip install --no-cache-dir checkov pyyaml
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
+          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- latest /usr/local/bin
+
+      - name: Lint and template Helm chart + kubeconform
+        run: |
+          helm lint charts/actguard
+          helm lint charts/actguard -f charts/actguard/values-kind.yaml
+          helm template actguard charts/actguard | kubeconform -strict -ignore-missing-schemas
+          helm template actguard-kind charts/actguard -f charts/actguard/values-kind.yaml | kubeconform -strict -ignore-missing-schemas
+
+      - name: Validate OpenTofu, TFLint, and Checkov (GCP & AWS)
+        run: |
+          for dir in infra/gcp infra/aws; do
+            echo "=== Validating ${dir} ==="
+            (
+              cd "${dir}"
+              tofu init -backend=false
+              tofu validate
+              tofu test
+              tflint --init
+              tflint
+              checkov -d . --config-file .checkov.yaml
+            )
+          done
+
+      - name: Validate workflow YAML & actionlint
+        run: |
+          python3 -B -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"
+          actionlint .github/workflows/ci.yml
+
+  container-soak:
+    name: Multi-Stage Docker Build, Trivy Scan & 512MB / 0.1 vCPU Soak
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build consolidated multi-stage container
+        run: docker build -f docker/Dockerfile -t actguard-chaos:ci .
+
+      - name: Run Rust unit tests in rust:1.83-alpine
+        run: |
+          docker run --rm -v "${PWD}/docker/verifier:/src" -w /src rust:1.83-alpine \
+            cargo test --offline 2>/dev/null || \
+          docker run --rm -v "${PWD}/docker/verifier:/src" -w /src rust:1.83-alpine \
+            cargo test
+
+      - name: Run Trivy image vulnerability scan (HIGH, CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "actguard-chaos:ci"
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Run 512MB / 0.1 vCPU container soak across all 5 presets
+        run: |
+          docker run -d --name actguard-soak --rm \
+            -p 127.0.0.1:8000:8000 \
+            --memory=512m \
+            --cpus=0.1 \
+            -e ORIGIN_SECRET=ci-soak-secret \
+            -e STRIPE_TEST_WEBHOOK_SECRET=whsec_test_ci_soak \
+            actguard-chaos:ci
+          trap "docker stop actguard-soak || true" EXIT
+
+          # Wait for Go PID 1 /healthz (immediate before lazy-spawn)
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/healthz; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          # Execute all 5 presets (handling 202 engine/edge warmup) + idempotent replay
+          python3 -B - <<'PY'
+          import json
+          import time
+          import urllib.request
+          import urllib.error
+
+          BASE = "http://127.0.0.1:8000"
+          HEADERS = {
+              "Content-Type": "application/json",
+              "X-Origin-Secret": "ci-soak-secret",
+          }
+          PRESETS = [
+              "preset-http-500-burst",
+              "preset-cold-start-202",
+              "preset-duplicate-webhook",
+              "preset-timeout-circuit",
+              "preset-tamper-reject",
+          ]
+
+          def req(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+              data = json.dumps(body).encode() if body is not None else None
+              r = urllib.request.Request(BASE + path, data=data, headers=HEADERS, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=10) as resp:
+                      return resp.status, json.loads(resp.read().decode())
+              except urllib.error.HTTPError as exc:
+                  return exc.code, json.loads(exc.read().decode())
+
+          # Trigger /readyz until lazy-spawned uvicorn is up
+          for _ in range(30):
+              code, payload = req("GET", "/readyz")
+              if code == 200 and payload.get("ready") is True:
+                  break
+              time.sleep(1.0)
+          else:
+              raise RuntimeError("Upstream did not become ready during soak")
+
+          for idx, preset in enumerate(PRESETS):
+              idem = f"ci-soak-preset-{idx:02d}"
+              code, res = req("POST", "/v1/chaos/run", {"preset_id": preset, "idempotency_key": idem})
+              for _ in range(5):
+                  if code != 202:
+                      break
+                  time.sleep(1.0)
+                  code, res = req("POST", "/v1/chaos/run", {"preset_id": preset, "idempotency_key": idem})
+              assert code == 200, f"Preset {preset} returned {code}: {res}"
+              assert res["oracle_verdict"]["verdict"] == "PASS"
+
+              # Replay check
+              code2, rep = req("POST", "/v1/chaos/run", {"preset_id": preset, "idempotency_key": idem})
+              assert code2 == 200 and rep["idempotent_replay"] is True
+
+          code_v, verify = req("GET", "/v1/ledger/verify")
+          assert code_v == 200 and verify["chain_intact"] is True
+          assert verify["total_events"] == 3, f"Expected 3 commits, got {verify}"
+          print("Container soak passed:", verify)
+          PY
+
+          curl -fsS -H "X-Origin-Secret: ci-soak-secret" "http://127.0.0.1:8000/v1/ledger?limit=200" \
+            | docker exec -i actguard-soak /usr/local/bin/veriledger-verify -
+
+  kind-chaos:
+    name: 3-Node Kind Pod-Kill Chaos & VeriLedger Chain Proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.16.3"
+
+      - uses: helm/kind-action@v1.11.0
+        with:
+          cluster_name: actguard-chaos
+          wait: 120s
+          config: |
+            kind: Cluster
+            apiVersion: kind.x-k8s.io/v1alpha4
+            nodes:
+              - role: control-plane
+              - role: worker
+              - role: worker
+
+      - name: Install k6
+        run: |
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.55.0/k6-v0.55.0-linux-amd64.tar.gz | tar -xz --strip-components=1 -C /usr/local/bin k6-v0.55.0-linux-amd64/k6
+
+      - name: Build and load actguard-chaos image into 3-node kind cluster
+        run: |
+          docker build -f docker/Dockerfile -t actguard-chaos:ci .
+          kind load docker-image actguard-chaos:ci --name actguard-chaos
+          docker create --name tmp-verifier actguard-chaos:ci
+          docker cp tmp-verifier:/usr/local/bin/veriledger-verify /usr/local/bin/veriledger-verify
+          docker rm tmp-verifier
+          chmod +x /usr/local/bin/veriledger-verify
+
+      - name: Deploy Helm chart with values-kind.yaml (3 replicas + shared Postgres)
+        run: |
+          kubectl get nodes -o wide
+          helm upgrade --install actguard charts/actguard \
+            -f charts/actguard/values-kind.yaml \
+            --set image.repository=actguard-chaos \
+            --set image.tag=ci \
+            --set image.pullPolicy=Never \
+            --wait --timeout=240s
+          kubectl get pods -o wide
+
+      - name: Run k6 steady load + live pod-kill chaos + Rust SHA-256 verification
+        run: |
+          ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || echo "dev-origin-secret-actguard")
+          kubectl port-forward svc/actguard 8000:8000 &
+          PF_PID=$!
+          trap "kill ${PF_PID} || true" EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          k6 run -e BASE_URL=http://127.0.0.1:8000 -e ORIGIN_SECRET="${ORIGIN_SECRET}" -e DURATION=25s benchmarks/k6-kind-pod-kill.js &
+          K6_PID=$!
+
+          sleep 8
+          echo "=== Injecting live pod kill mid-load ==="
+          kubectl delete pod -l app.kubernetes.io/name=actguard --force=false --wait=false | head -n 1 || true
+          wait "${K6_PID}"
+
+          kubectl rollout status deployment/actguard --timeout=120s
+          curl -fsS -H "X-Origin-Secret: ${ORIGIN_SECRET}" "http://127.0.0.1:8000/v1/ledger?limit=200" -o /tmp/kind-ledger.json
+          /usr/local/bin/veriledger-verify /tmp/kind-ledger.json
+
+          python3 -B - <<'PY'
+          import json
+          import urllib.request
+          import os
+
+          secret = os.environ.get("ORIGIN_SECRET", "dev-origin-secret-actguard")
+          req = urllib.request.Request(
+              "http://127.0.0.1:8000/v1/ledger/verify",
+              headers={"X-Origin-Secret": secret},
+          )
+          with urllib.request.urlopen(req, timeout=10) as resp:
+              data = json.loads(resp.read().decode())
+          assert data["chain_intact"] is True, f"Chain broken: {data}"
+          assert data["total_events"] >= 1, f"Expected events after k6 chaos: {data}"
+
+          ledger = json.loads(open("/tmp/kind-ledger.json", encoding="utf-8").read())
+          keys = [ev["idempotency_key"] for ev in ledger["events"]]
+          assert len(keys) == len(set(keys)), "Duplicate idempotency_key detected (double-write)!"
+          print(f"kind-chaos PASS: total_events={data['total_events']}, unique_keys={len(keys)}, chain_intact=True")
+          PY
+
+  security-gitleaks:
+    name: Gitleaks, OPSEC & Zero-Bytecode Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: "detect --no-git --config .gitleaks.toml"
+
+      - name: Enforce OPSEC markers and zero __pycache__/*.pyc
+        run: |
+          count=$(find . -path './.git' -prune -o \( -name '__pycache__' -o -name '*.pyc' \) -print | wc -l)
+          if [ "$count" -ne 0 ]; then
+            echo "ERROR: Found $count bytecode artifacts"
+            exit 1
+          fi
+          ! grep -riE 'p''msc|statutory''telemetry|jpili\.github\.''io|resume\.''html|up''work|contra\.''com|online''jobs' . \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=out

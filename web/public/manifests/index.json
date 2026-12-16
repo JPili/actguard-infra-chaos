@@ -1,38 +1,262 @@
 {
   "schema": "actguard.manifests.v1",
-  "total": 4,
+  "total": 32,
   "manifests": [
     {
       "id": "charts__actguard__Chart.yaml",
       "category": "helm",
       "source_path": "charts/actguard/Chart.yaml",
       "public_path": "/manifests/charts/actguard/Chart.yaml",
-      "bytes": 286,
-      "sha256": "preview-m3-helm-chart"
+      "bytes": 307,
+      "sha256": "b90a9756461a6204ab7aacc61e1fd0e34c546a9b6f1c0180556fe8379aa6fc69"
+    },
+    {
+      "id": "charts__actguard__templates___helpers.tpl",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/_helpers.tpl",
+      "public_path": "/manifests/charts/actguard/templates/_helpers.tpl",
+      "bytes": 1691,
+      "sha256": "ed5beb8cc0091c6ff545c62ca6b3f09f9dff3348ef0698a9469e2480d4fba26f"
+    },
+    {
+      "id": "charts__actguard__templates__deployment.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/deployment.yaml",
+      "public_path": "/manifests/charts/actguard/templates/deployment.yaml",
+      "bytes": 3676,
+      "sha256": "fbfbc55b098c8a2bf1e7f8fa8fd2b567d6014f3abc4fed8a7203325447ff545d"
+    },
+    {
+      "id": "charts__actguard__templates__hpa.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/hpa.yaml",
+      "public_path": "/manifests/charts/actguard/templates/hpa.yaml",
+      "bytes": 791,
+      "sha256": "cbb6d7302b529144e1f93c21f3ab3665ac06c20dbaf8e8a4804ddddef373c5f3"
+    },
+    {
+      "id": "charts__actguard__templates__networkpolicy.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/networkpolicy.yaml",
+      "public_path": "/manifests/charts/actguard/templates/networkpolicy.yaml",
+      "bytes": 3857,
+      "sha256": "1dcff67cfa6398b4501729e7f0494ef903552f598280a668de8231b48c46f297"
+    },
+    {
+      "id": "charts__actguard__templates__otel-collector.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/otel-collector.yaml",
+      "public_path": "/manifests/charts/actguard/templates/otel-collector.yaml",
+      "bytes": 3760,
+      "sha256": "5e11bccfde382a662b1f2b45eb53f7cc1d2ef122e2949039d814f921b374c65b"
+    },
+    {
+      "id": "charts__actguard__templates__pdb.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/pdb.yaml",
+      "public_path": "/manifests/charts/actguard/templates/pdb.yaml",
+      "bytes": 538,
+      "sha256": "1f84774412d1bd31343d7ab19855e9479c17d61854ff1a8b10099fb295a6ee9d"
+    },
+    {
+      "id": "charts__actguard__templates__postgres-test.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/postgres-test.yaml",
+      "public_path": "/manifests/charts/actguard/templates/postgres-test.yaml",
+      "bytes": 3481,
+      "sha256": "df9fc0788f2bde91238c7b4d8533f6a9ad7da34ca49d93183e28567b2be625ed"
+    },
+    {
+      "id": "charts__actguard__templates__service.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/templates/service.yaml",
+      "public_path": "/manifests/charts/actguard/templates/service.yaml",
+      "bytes": 364,
+      "sha256": "63fb6b6dd5074d2269d135252de7cfa0440935a45cb030457d076bd329970336"
+    },
+    {
+      "id": "charts__actguard__values-kind.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/values-kind.yaml",
+      "public_path": "/manifests/charts/actguard/values-kind.yaml",
+      "bytes": 828,
+      "sha256": "d863fa90b4e47f873cfa97e58a9d8546ebf0e533f3d6239d1d90cce792bc178e"
+    },
+    {
+      "id": "charts__actguard__values.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/values.yaml",
+      "public_path": "/manifests/charts/actguard/values.yaml",
+      "bytes": 2094,
+      "sha256": "ee2066d3ffb151a7edb6d0581f34f4462528c929fe9a8fc1342a8def5099a123"
+    },
+    {
+      "id": "infra__gcp__.checkov.yaml",
+      "category": "gcp",
+      "source_path": "infra/gcp/.checkov.yaml",
+      "public_path": "/manifests/infra/gcp/.checkov.yaml",
+      "bytes": 87,
+      "sha256": "885714db858c36e1f94b3159b16b44749099b7325b3c972fb7ceb4d286699c8f"
+    },
+    {
+      "id": "infra__gcp__.tflint.hcl",
+      "category": "gcp",
+      "source_path": "infra/gcp/.tflint.hcl",
+      "public_path": "/manifests/infra/gcp/.tflint.hcl",
+      "bytes": 331,
+      "sha256": "7cd303437e01383faeb088107c69f9b630d13ad9c7e03613d7168f557877c1b5"
     },
     {
       "id": "infra__gcp__main.tf",
       "category": "gcp",
       "source_path": "infra/gcp/main.tf",
       "public_path": "/manifests/infra/gcp/main.tf",
-      "bytes": 612,
-      "sha256": "preview-m3-gcp-tofu"
+      "bytes": 6280,
+      "sha256": "e9eb2977ed16faf235fb3239af242f53c6aa68da75076a7148dd5a652e3492d3"
+    },
+    {
+      "id": "infra__gcp__outputs.tf",
+      "category": "gcp",
+      "source_path": "infra/gcp/outputs.tf",
+      "public_path": "/manifests/infra/gcp/outputs.tf",
+      "bytes": 1366,
+      "sha256": "3c3893bb7433c6f9e9f3de6fcebfefcd759637f5055b48288fcc2e38fbf20cd5"
+    },
+    {
+      "id": "infra__gcp__tests__zero_idle.tftest.hcl",
+      "category": "gcp",
+      "source_path": "infra/gcp/tests/zero_idle.tftest.hcl",
+      "public_path": "/manifests/infra/gcp/tests/zero_idle.tftest.hcl",
+      "bytes": 2199,
+      "sha256": "fc79447ea6ba59022a64fcc7455401e94c1ec8f986c60ef26e4d41904c84dcf1"
+    },
+    {
+      "id": "infra__gcp__variables.tf",
+      "category": "gcp",
+      "source_path": "infra/gcp/variables.tf",
+      "public_path": "/manifests/infra/gcp/variables.tf",
+      "bytes": 1867,
+      "sha256": "f91e336e1a430c7ef01868c9bd87377c2fa610b199c1c3420927be8eb835da50"
+    },
+    {
+      "id": "infra__gcp__versions.tf",
+      "category": "gcp",
+      "source_path": "infra/gcp/versions.tf",
+      "public_path": "/manifests/infra/gcp/versions.tf",
+      "bytes": 155,
+      "sha256": "d7e12f9b00fa7bf69c681582588f14376de91ed02f5e6d1a64663b58aea00be2"
+    },
+    {
+      "id": "infra__aws__.checkov.yaml",
+      "category": "aws",
+      "source_path": "infra/aws/.checkov.yaml",
+      "public_path": "/manifests/infra/aws/.checkov.yaml",
+      "bytes": 87,
+      "sha256": "885714db858c36e1f94b3159b16b44749099b7325b3c972fb7ceb4d286699c8f"
+    },
+    {
+      "id": "infra__aws__.tflint.hcl",
+      "category": "aws",
+      "source_path": "infra/aws/.tflint.hcl",
+      "public_path": "/manifests/infra/aws/.tflint.hcl",
+      "bytes": 331,
+      "sha256": "7cd303437e01383faeb088107c69f9b630d13ad9c7e03613d7168f557877c1b5"
     },
     {
       "id": "infra__aws__main.tf",
       "category": "aws",
       "source_path": "infra/aws/main.tf",
       "public_path": "/manifests/infra/aws/main.tf",
-      "bytes": 590,
-      "sha256": "preview-m3-aws-tofu"
+      "bytes": 14241,
+      "sha256": "0926325d845c2f227bf70a9b85665e05e9a178666b3586d5037a0fc4a218d020"
+    },
+    {
+      "id": "infra__aws__outputs.tf",
+      "category": "aws",
+      "source_path": "infra/aws/outputs.tf",
+      "public_path": "/manifests/infra/aws/outputs.tf",
+      "bytes": 930,
+      "sha256": "59bc0733a89959695498634222da2f548e456ff746d85ddd01a504f166ea86da"
+    },
+    {
+      "id": "infra__aws__tests__infra_aws.tftest.hcl",
+      "category": "aws",
+      "source_path": "infra/aws/tests/infra_aws.tftest.hcl",
+      "public_path": "/manifests/infra/aws/tests/infra_aws.tftest.hcl",
+      "bytes": 2321,
+      "sha256": "308b048033a47313bd46a0d558ee6f8194a860248225ce15abb9fad9fb2e9f0d"
+    },
+    {
+      "id": "infra__aws__variables.tf",
+      "category": "aws",
+      "source_path": "infra/aws/variables.tf",
+      "public_path": "/manifests/infra/aws/variables.tf",
+      "bytes": 1909,
+      "sha256": "a88abef7b9437089547e12f8826a89d6dfcf2a5e0c3f6ffc96b653163c7f2e00"
+    },
+    {
+      "id": "infra__aws__versions.tf",
+      "category": "aws",
+      "source_path": "infra/aws/versions.tf",
+      "public_path": "/manifests/infra/aws/versions.tf",
+      "bytes": 149,
+      "sha256": "3c660e2c7fa47e7f0706ea100db855f7a492316418cffd3da1e52fb6f1dfbf70"
     },
     {
       "id": "docker__Dockerfile",
       "category": "docker",
       "source_path": "docker/Dockerfile",
       "public_path": "/manifests/docker/Dockerfile",
-      "bytes": 548,
-      "sha256": "preview-m3-docker"
+      "bytes": 1591,
+      "sha256": "8d66c19e5f9a5335fdea76e022b3b35c09c6cd3a715ff2cc1261814b6b5b9778"
+    },
+    {
+      "id": "docker__docker-compose.yml",
+      "category": "docker",
+      "source_path": "docker/docker-compose.yml",
+      "public_path": "/manifests/docker/docker-compose.yml",
+      "bytes": 1476,
+      "sha256": "b93d9e3a8e5553bdd520f8e0d353e8ffc78944acfcb9bb718e0f72c18e22519a"
+    },
+    {
+      "id": "docker__otel-collector-config.yaml",
+      "category": "docker",
+      "source_path": "docker/otel-collector-config.yaml",
+      "public_path": "/manifests/docker/otel-collector-config.yaml",
+      "bytes": 773,
+      "sha256": "dfba62a5685540c6f62a9e0259e32be5b03a7eb334e176a2fa8ebb89fa85f2be"
+    },
+    {
+      "id": "docker__supervisor__go.mod",
+      "category": "docker",
+      "source_path": "docker/supervisor/go.mod",
+      "public_path": "/manifests/docker/supervisor/go.mod",
+      "bytes": 72,
+      "sha256": "7d14dd2ded8141599c4f6286d1e6724100dbdeac9b7fc438624d96fcabada9cc"
+    },
+    {
+      "id": "docker__supervisor__main.go",
+      "category": "docker",
+      "source_path": "docker/supervisor/main.go",
+      "public_path": "/manifests/docker/supervisor/main.go",
+      "bytes": 8244,
+      "sha256": "90e76737769adecb08706d60942ebd46eeae7ddf84724921781538df95245ee6"
+    },
+    {
+      "id": "docker__verifier__Cargo.toml",
+      "category": "docker",
+      "source_path": "docker/verifier/Cargo.toml",
+      "public_path": "/manifests/docker/verifier/Cargo.toml",
+      "bytes": 272,
+      "sha256": "266a78549d02ec3255492543c78a0b6e7a26d361e5a7be31f37b14cd15c847bf"
+    },
+    {
+      "id": "docker__verifier__src__main.rs",
+      "category": "docker",
+      "source_path": "docker/verifier/src/main.rs",
+      "public_path": "/manifests/docker/verifier/src/main.rs",
+      "bytes": 7713,
+      "sha256": "6b4223d0704ae45bcc7e28e730f232c6544f5ac2de74e763e83cceaa1dfec6b2"
     }
   ]
 }

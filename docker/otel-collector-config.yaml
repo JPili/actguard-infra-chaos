@@ -1,0 +1,35 @@
+# Copyright 2026 JPili. Licensed under the Apache-2.0 License.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 2s
+  attributes/redact:
+    actions:
+      - key: http.request.header.authorization
+        value: "[REDACTED]"
+        action: upsert
+      - key: http.request.header.cookie
+        value: "[REDACTED]"
+        action: upsert
+      - key: http.request.header.x-origin-secret
+        value: "[REDACTED]"
+        action: upsert
+      - key: http.request.header.stripe-signature
+        value: "[REDACTED]"
+        action: upsert
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [attributes/redact, batch]
+      exporters: [debug]

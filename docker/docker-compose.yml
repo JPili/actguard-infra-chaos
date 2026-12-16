@@ -1,0 +1,56 @@
+# Copyright 2026 JPili. Licensed under the Apache-2.0 License.
+services:
+  chaos-engine:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      INTERNAL_PORT: "8001"
+      PYTHONDONTWRITEBYTECODE: "1"
+      MALLOC_ARENA_MAX: "2"
+      RING_BUFFER_MAX: "5000"
+      WARMUP_CYCLES: "0"
+      SQLITE_PATH: "/tmp/actguard_sim.db"
+      ACTGUARD_PRESETS_PATH: "/app/contracts/presets.v1.json"
+      OTLP_HTTP_ENDPOINT: "http://otel-collector:4318/v1/traces"
+      OTEL_SERVICE_NAME: "chaos-engine"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.10"
+    mem_limit: 512m
+    cpus: 0.1
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - otel-collector
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command:
+      - "--config=/etc/otel/config.yaml"
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4318:4318"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.10"
+    mem_limit: 128m
+    cpus: 0.1
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,120 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/jpili/actguard-infra-chaos
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8000
+  targetPort: 8000
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+env:
+  MALLOC_ARENA_MAX: "2"
+  PYTHONDONTWRITEBYTECODE: "1"
+  RING_BUFFER_MAX: "5000"
+  WARMUP_CYCLES: "0"
+  OTEL_SERVICE_NAME: "chaos-engine"
+  PORT: "8000"
+
+probes:
+  liveness:
+    path: /healthz
+    port: 8000
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    port: 8000
+    initialDelaySeconds: 3
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+pdb:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: null
+
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector: {}
+  externalPostgresCidrs:
+    - 0.0.0.0/0
+
+otelCollector:
+  enabled: true
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: "0.114.0"
+    pullPolicy: IfNotPresent
+  port: 4318
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+externalDatabase:
+  url: ""
+  existingSecret: ""
+  secretKey: DATABASE_URL
+
+# Strictly for ephemeral CI kind-chaos tests; disabled in production values.
+testPostgres:
+  enabled: false
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  port: 5432
+  database: actguard
+  user: actguard
+  password: actguard-kind-test-only
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

@@ -1,0 +1,5 @@
+framework:
+  - terraform
+soft-fail: false
+download-external-modules: false
+quiet: true
