@@ -1,0 +1,318 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://actguard.local/contracts/actguard.v1.json",
+  "title": "ActGuard Infra & Chaos Wire Contract v1",
+  "description": "Canonical JSON Schema Draft 2020-12 wire contracts for REST /v1/*, Edge /api/*, and ConnectRPC unary /actguard.v1.ChaosService/* aliases.",
+  "x-connectrpc": {
+    "service": "actguard.v1.ChaosService",
+    "content_type": "application/json",
+    "unary_routes": {
+      "/actguard.v1.ChaosService/RunScenario": {
+        "rest_alias": "POST /v1/chaos/run",
+        "edge_alias": "POST /api/chaos/run",
+        "request_ref": "#/$defs/ChaosRunRequest",
+        "response_refs": [
+          "#/$defs/ChaosRunResponse",
+          "#/$defs/WarmupAcceptedResponse"
+        ]
+      },
+      "/actguard.v1.ChaosService/GetRun": {
+        "rest_alias": "GET /v1/chaos/runs/{idempotency_key}",
+        "edge_alias": "GET /api/chaos/runs/{idempotency_key}",
+        "request_ref": "#/$defs/ConnectGetRunRequest",
+        "response_refs": [
+          "#/$defs/ChaosRunResponse",
+          "#/$defs/WarmupAcceptedResponse"
+        ]
+      },
+      "/actguard.v1.ChaosService/ListSpans": {
+        "rest_alias": "GET /v1/spans",
+        "edge_alias": "GET /api/spans",
+        "request_ref": "#/$defs/ConnectListSpansRequest",
+        "response_refs": [
+          "#/$defs/SpansListResponse"
+        ]
+      },
+      "/actguard.v1.ChaosService/VerifyLedger": {
+        "rest_alias": "GET /v1/ledger/verify",
+        "edge_alias": "GET /api/ledger/verify",
+        "request_ref": "#/$defs/ConnectEmptyRequest",
+        "response_refs": [
+          "https://actguard.local/contracts/veriledger.v1.json#/$defs/LedgerVerifyResponse"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "PresetId": {
+      "type": "string",
+      "enum": [
+        "preset-http-500-burst",
+        "preset-cold-start-202",
+        "preset-duplicate-webhook",
+        "preset-timeout-circuit",
+        "preset-tamper-reject"
+      ]
+    },
+    "IdempotencyKey": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{8,64}$"
+    },
+    "TraceId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "SpanId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "Traceparent": {
+      "type": "string",
+      "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+    },
+    "ChaosRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preset_id", "idempotency_key"],
+      "properties": {
+        "preset_id": { "$ref": "#/$defs/PresetId" },
+        "idempotency_key": { "$ref": "#/$defs/IdempotencyKey" },
+        "target_mode": {
+          "type": "string",
+          "enum": ["standalone_simulator"],
+          "default": "standalone_simulator"
+        },
+        "simulate_cold_start": {
+          "type": "boolean",
+          "default": false
+        },
+        "traceparent": {
+          "$ref": "#/$defs/Traceparent"
+        }
+      }
+    },
+    "ConnectGetRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["idempotency_key"],
+      "properties": {
+        "idempotency_key": { "$ref": "#/$defs/IdempotencyKey" }
+      }
+    },
+    "ConnectListSpansRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": { "$ref": "#/$defs/TraceId" },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 100
+        }
+      }
+    },
+    "ConnectEmptyRequest": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "WarmupAcceptedResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "phase",
+        "retry_after_ms",
+        "attempt",
+        "trace_id",
+        "idempotency_key"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "const": "warming_up"
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["edge_wake", "engine_warmup"]
+        },
+        "retry_after_ms": {
+          "type": "integer",
+          "const": 3000
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "trace_id": { "$ref": "#/$defs/TraceId" },
+        "idempotency_key": { "$ref": "#/$defs/IdempotencyKey" }
+      }
+    },
+    "OracleAssertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "passed", "expected", "actual"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "passed": { "type": "boolean" },
+        "expected": { "type": "string" },
+        "actual": { "type": "string" }
+      }
+    },
+    "OracleVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "oracle_mode", "assertions"],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "enum": ["PASS", "FAIL"]
+        },
+        "oracle_mode": {
+          "type": "string",
+          "const": "exogenous_deterministic"
+        },
+        "assertions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/OracleAssertion" }
+        }
+      }
+    },
+    "LedgerHeadSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "event_hash", "prev_hash"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "event_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "prev_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "ChaosRunResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "run_id",
+        "preset_id",
+        "status",
+        "idempotent_replay",
+        "trace_id",
+        "traceparent",
+        "fault_injected",
+        "oracle_verdict",
+        "ledger_head",
+        "spans_recorded"
+      ],
+      "properties": {
+        "schema": { "type": "string", "const": "actguard.v1" },
+        "run_id": { "type": "string", "minLength": 4 },
+        "preset_id": { "$ref": "#/$defs/PresetId" },
+        "status": { "type": "string", "const": "completed" },
+        "idempotent_replay": { "type": "boolean" },
+        "trace_id": { "$ref": "#/$defs/TraceId" },
+        "traceparent": { "$ref": "#/$defs/Traceparent" },
+        "fault_injected": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string" }
+          },
+          "additionalProperties": true
+        },
+        "oracle_verdict": { "$ref": "#/$defs/OracleVerdict" },
+        "ledger_head": { "$ref": "#/$defs/LedgerHeadSummary" },
+        "spans_recorded": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "OtelSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ring_id",
+        "trace_id",
+        "span_id",
+        "parent_span_id",
+        "service_name",
+        "span_name",
+        "kind",
+        "status_code",
+        "start_time_ns",
+        "duration_ns",
+        "attributes"
+      ],
+      "properties": {
+        "ring_id": { "type": "integer", "minimum": 1 },
+        "trace_id": { "$ref": "#/$defs/TraceId" },
+        "span_id": { "$ref": "#/$defs/SpanId" },
+        "parent_span_id": {
+          "anyOf": [
+            { "$ref": "#/$defs/SpanId" },
+            { "type": "null" }
+          ]
+        },
+        "service_name": { "type": "string", "minLength": 1 },
+        "span_name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["SERVER", "CLIENT", "INTERNAL", "PRODUCER", "CONSUMER"]
+        },
+        "status_code": {
+          "type": "string",
+          "enum": ["OK", "ERROR", "UNSET"]
+        },
+        "start_time_ns": { "type": "integer", "minimum": 0 },
+        "duration_ns": { "type": "integer", "minimum": 0 },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "SpansListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "total_in_ring", "ring_max", "spans"],
+      "properties": {
+        "schema": { "type": "string", "const": "actguard.v1" },
+        "total_in_ring": { "type": "integer", "minimum": 0, "maximum": 5000 },
+        "ring_max": { "type": "integer", "const": 5000 },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OtelSpan" }
+        }
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "error_code", "code", "message", "trace_id"],
+      "properties": {
+        "schema": { "type": "string", "const": "actguard.v1" },
+        "error_code": { "type": "string", "minLength": 1 },
+        "code": {
+          "type": "string",
+          "enum": [
+            "invalid_argument",
+            "already_exists",
+            "permission_denied",
+            "unauthenticated",
+            "resource_exhausted",
+            "not_found",
+            "failed_precondition",
+            "internal"
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "trace_id": { "$ref": "#/$defs/TraceId" }
+      }
+    }
+  }
+}

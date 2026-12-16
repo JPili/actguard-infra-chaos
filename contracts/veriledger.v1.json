@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://actguard.local/contracts/veriledger.v1.json",
+  "title": "VeriLedger Hash-Chained Ledger Contract v1",
+  "description": "Canonical JSON Schema Draft 2020-12 for tamper-evident SHA-256 hash-chained ledger events and verification responses.",
+  "x-canonical-hash-chain": {
+    "algorithm": "SHA-256",
+    "genesis_prev_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "sorted_fields": [
+      "idempotency_key",
+      "preset_id",
+      "prev_hash",
+      "run_id",
+      "seq",
+      "trace_id",
+      "verdict"
+    ],
+    "json_separators": [",", ":"],
+    "encoding": "utf-8",
+    "digest_format": "sha256:<64_lowercase_hex>",
+    "python_reference": "\"sha256:\" + hashlib.sha256(json.dumps({\"seq\": seq, \"run_id\": run_id, \"preset_id\": preset_id, \"idempotency_key\": idempotency_key, \"trace_id\": trace_id, \"verdict\": verdict, \"prev_hash\": prev_hash}, separators=(\",\", \":\"), sort_keys=True).encode(\"utf-8\")).hexdigest()"
+  },
+  "$defs": {
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "LedgerEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "run_id",
+        "preset_id",
+        "idempotency_key",
+        "trace_id",
+        "verdict",
+        "prev_hash",
+        "event_hash",
+        "created_at"
+      ],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "run_id": { "type": "string", "minLength": 4 },
+        "preset_id": {
+          "type": "string",
+          "enum": [
+            "preset-http-500-burst",
+            "preset-cold-start-202",
+            "preset-duplicate-webhook",
+            "preset-timeout-circuit",
+            "preset-tamper-reject"
+          ]
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{8,64}$"
+        },
+        "trace_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["PASS", "FAIL"]
+        },
+        "prev_hash": { "$ref": "#/$defs/Sha256Digest" },
+        "event_hash": { "$ref": "#/$defs/Sha256Digest" },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "LedgerListResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "total_events",
+        "chain_intact",
+        "head_hash",
+        "events"
+      ],
+      "properties": {
+        "schema": { "type": "string", "const": "veriledger.v1" },
+        "total_events": { "type": "integer", "minimum": 0 },
+        "chain_intact": { "type": "boolean" },
+        "head_hash": { "$ref": "#/$defs/Sha256Digest" },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LedgerEvent" }
+        }
+      }
+    },
+    "LedgerVerifyResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "total_events",
+        "chain_intact",
+        "head_hash"
+      ],
+      "properties": {
+        "schema": { "type": "string", "const": "veriledger.v1" },
+        "total_events": { "type": "integer", "minimum": 0 },
+        "chain_intact": { "type": "boolean" },
+        "head_hash": { "$ref": "#/$defs/Sha256Digest" },
+        "broken_at_seq": {
+          "anyOf": [
+            { "type": "integer", "minimum": 1 },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

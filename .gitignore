@@ -1,0 +1,49 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js / Cloudflare
+node_modules/
+.next/
+out/
+.wrangler/
+npm-debug.log*
+
+# Playwright / Test artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Impeccable ephemeral artifacts
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/config.local.json
+
+# Databases & local state
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment files (allow .env.example)
+.env*
+!.env.example
+
+# Terraform / OpenTofu local state
+.terraform/
+.tofu/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# OS / Editor
+.DS_Store
+*.swp

@@ -1,0 +1,15 @@
+title = "actguard-infra-chaos gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow documented synthetic Stripe test-mode webhook fixtures (whsec_test_*) and canonical zero-hash / W3C traceparent example IDs"
+regexTarget = "match"
+regexes = [
+  '''whsec_test_[A-Za-z0-9_]{4,64}''',
+  '''sha256:0{64}''',
+  '''00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01''',
+  '''4bf92f3577b34da6a3ce929d0e0e4736''',
+  '''00f067aa0ba902b7''',
+]

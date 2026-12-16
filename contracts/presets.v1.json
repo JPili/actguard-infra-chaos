@@ -1,0 +1,142 @@
+{
+  "schema": "actguard.presets.v1",
+  "oracle_mode": "exogenous_deterministic",
+  "presets": [
+    {
+      "preset_id": "preset-http-500-burst",
+      "title": "Upstream 500 Burst & Bounded Retry",
+      "fault_kind": "http_500_burst",
+      "description": "Injects 3 consecutive upstream 503/500 faults and verifies bounded retry recovery on attempt 4 with 1 committed ledger entry.",
+      "expected_verdict": "PASS",
+      "expected_assertions": [
+        {
+          "name": "bounded_retry_recovery",
+          "expected": "<= 4 attempts"
+        },
+        {
+          "name": "zero_double_write",
+          "expected": "1 committed ledger entry"
+        },
+        {
+          "name": "ledger_chain_valid",
+          "expected": "chain_intact=true"
+        }
+      ],
+      "expected_spans": [
+        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "target.attempt#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "span_name": "target.attempt#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "span_name": "target.attempt#3", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "span_name": "target.attempt#4", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "OK" },
+        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+      ]
+    },
+    {
+      "preset_id": "preset-cold-start-202",
+      "title": "Cold-Start 202 Wake & Single-Flight Latch",
+      "fault_kind": "cold_start_202",
+      "description": "Forces HTTP 202 warming_up (retry_after_ms=3000) on first trigger and converges cleanly on poll 2 without hanging connections.",
+      "expected_verdict": "PASS",
+      "expected_assertions": [
+        {
+          "name": "non_blocking_202_contract",
+          "expected": "HTTP 202 retry_after_ms=3000"
+        },
+        {
+          "name": "single_flight_dedup",
+          "expected": "1 wake cycle"
+        },
+        {
+          "name": "ledger_chain_valid",
+          "expected": "chain_intact=true"
+        }
+      ],
+      "expected_spans": [
+        { "span_name": "engine.warmup.accepted", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "engine.warmup.ready", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+      ]
+    },
+    {
+      "preset_id": "preset-duplicate-webhook",
+      "title": "Duplicate Stripe Test Webhook Replay (whsec_test_*)",
+      "fault_kind": "duplicate_webhook",
+      "description": "Delivers identical HMAC-signed whsec_test_* webhook event twice with the same idempotency_key, asserting zero double-write and header redaction.",
+      "expected_verdict": "PASS",
+      "expected_assertions": [
+        {
+          "name": "zero_double_write",
+          "expected": "commits == 1"
+        },
+        {
+          "name": "idempotent_replay_true",
+          "expected": "idempotent_replay=true"
+        },
+        {
+          "name": "header_redaction_verified",
+          "expected": "[REDACTED]"
+        }
+      ],
+      "expected_spans": [
+        { "span_name": "engine.webhook.verify", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "engine.dedup.hit1", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "span_name": "engine.dedup.hit2", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+      ]
+    },
+    {
+      "preset_id": "preset-timeout-circuit",
+      "title": "Downstream Timeout & Deterministic Circuit Trip",
+      "fault_kind": "timeout_circuit",
+      "description": "Simulates downstream stall exceeding 1500ms deadline twice and verifies deterministic circuit open with zero orphan ledger writes.",
+      "expected_verdict": "PASS",
+      "expected_assertions": [
+        {
+          "name": "deadline_enforced",
+          "expected": "<= 1600ms"
+        },
+        {
+          "name": "circuit_breaker_open",
+          "expected": "circuit_state=OPEN"
+        },
+        {
+          "name": "zero_orphan_writes",
+          "expected": "0 orphan writes"
+        }
+      ],
+      "expected_spans": [
+        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "target.call.timeout#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "span_name": "target.call.timeout#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "span_name": "oracle.circuit_open", "service_name": "chaos-oracle", "kind": "INTERNAL", "status_code": "OK" }
+      ]
+    },
+    {
+      "preset_id": "preset-tamper-reject",
+      "title": "Ledger Tamper & Secret-Leak Rejection Probe",
+      "fault_kind": "tamper_reject",
+      "description": "Executes an internal ledger tamper and sensitive header probe, verifying defensive 400/422 rejection, [REDACTED] attributes, and intact SHA-256 chain.",
+      "expected_verdict": "PASS",
+      "expected_assertions": [
+        {
+          "name": "tamper_detected_rejected",
+          "expected": "internal 400/422 rejected"
+        },
+        {
+          "name": "sensitive_headers_redacted",
+          "expected": "[REDACTED]"
+        },
+        {
+          "name": "ledger_chain_unbroken",
+          "expected": "chain_intact=true"
+        }
+      ],
+      "expected_spans": [
+        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "span_name": "engine.integrity.reject", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "ERROR" },
+        { "span_name": "otel.redactor.scrub", "service_name": "otel-redactor", "kind": "INTERNAL", "status_code": "OK" }
+      ]
+    }
+  ]
+}
