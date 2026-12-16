@@ -5,7 +5,7 @@
 
 ## Context
 
-The interactive Chaos & Trace Console (`web/`, static `output: 'export'`) fronts an upstream Python FastAPI chaos engine deployed on scale-to-zero compute (Cloud Run `min_instance_count = 0` or Render free-tier web service). Cold starts on free/zero-idle runtimes regularly take 15–50 seconds. Naive browser `fetch()` requests that hang on a single HTTP connection either hit gateway timeouts, trigger duplicate user retries (risking double-writes or thundering-herd wake storms), or stall the UI without feedback. Simultaneously, public demo traffic must be tightly bounded at the edge without paid Redis/KV add-ons.
+The interactive Chaos & Trace Console (`web/`, static `output: 'export'`) fronts an upstream Python FastAPI chaos engine deployed on scale-to-zero compute (Cloud Run `min_instance_count = 0` or Render free-tier web service). Cold starts on free/zero-idle runtimes regularly take 15-50 seconds. Naive browser `fetch()` requests that hang on a single HTTP connection either hit gateway timeouts, trigger duplicate user retries (risking double-writes or thundering-herd wake storms), or stall the UI without feedback. Simultaneously, public demo traffic must be tightly bounded at the edge without paid Redis/KV add-ons.
 
 ## Decision
 

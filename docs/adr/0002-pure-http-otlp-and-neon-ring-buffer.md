@@ -19,7 +19,7 @@ The Python chaos engine (`services/chaos-engine/`) runs in constrained single-wo
 ## Consequences
 
 - **Positive:** Container image stays lean and fast to build, glibc memory fragmentation under `512 MB` stays controlled, trace waterfalls load directly from Neon/SQLite without running a heavy Jaeger/Tempo query stack, and DB disk usage stays permanently bounded.
-- **Negative:** Trace retention is capped at the most recent 5,000 spans (sufficient for interactive waterfall inspection and demo bursts, unsuitable for multi-month audit retention — which belongs to `veriledger_events`).
+- **Negative:** Trace retention is capped at the most recent 5,000 spans (sufficient for interactive waterfall inspection and demo bursts, unsuitable for multi-month audit retention, which belongs to `veriledger_events`).
 
 ## Alternatives Rejected
 
