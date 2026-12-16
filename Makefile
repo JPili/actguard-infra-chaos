@@ -52,38 +52,42 @@ security: opsec-check ## Run bandit SAST, gitleaks (if installed), and OPSEC/byt
 	@if command -v gitleaks >/dev/null 2>&1; then gitleaks detect --no-git --config .gitleaks.toml; else echo "gitleaks not installed locally; delegated to CI (.gitleaks.toml verified)."; fi
 
 sync-manifests: ## Copy charts/infra/docker manifests to web/public/manifests and refresh index.json
-	@$(PYTHON_SYS) -c 'import hashlib, json, pathlib, shutil; \
-	root = pathlib.Path("."); \
-	dest = root / "web" / "public" / "manifests"; \
-	shutil.rmtree(dest, ignore_errors=True); \
-	dest.mkdir(parents=True, exist_ok=True); \
-	sources = [("helm", "charts/actguard"), ("gcp", "infra/gcp"), ("aws", "infra/aws"), ("docker", "docker")]; \
-	exts = {".yaml", ".yml", ".tpl", ".tf", ".hcl", ".mod", ".go", ".toml", ".rs", ".md"}; \
-	names = {"Dockerfile", "Chart.yaml", "values.yaml", "values-kind.yaml"}; \
-	skip = {".terraform", ".tofu", "target", "node_modules", ".venv"}; \
-	items = []; \
-	for cat, rel in sources: \
-		base = root / rel; \
-		if not base.exists(): continue; \
-		for p in sorted(base.rglob("*")): \
-			if not p.is_file() or any(part in skip for part in p.parts): continue; \
-			if p.suffix in exts or p.name in names: \
-				srel = p.relative_to(root).as_posix(); \
-				out_file = dest / srel; \
-				out_file.parent.mkdir(parents=True, exist_ok=True); \
-				data = p.read_bytes(); \
-				out_file.write_bytes(data); \
-				items.append({ \
-					"id": srel.replace("/", "__"), \
-					"category": cat, \
-					"source_path": srel, \
-					"public_path": "/manifests/" + srel, \
-					"bytes": len(data), \
-					"sha256": hashlib.sha256(data).hexdigest(), \
-				}); \
-	index = {"schema": "actguard.manifests.v1", "total": len(items), "manifests": items}; \
-	(dest / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8"); \
-	print(f"Synced {len(items)} manifests to {dest}")'
+	@printf '%s\n' \
+		'import hashlib, json, pathlib, shutil' \
+		'root = pathlib.Path(".")' \
+		'dest = root / "web" / "public" / "manifests"' \
+		'shutil.rmtree(dest, ignore_errors=True)' \
+		'dest.mkdir(parents=True, exist_ok=True)' \
+		'sources = [("helm", "charts/actguard"), ("gcp", "infra/gcp"), ("aws", "infra/aws"), ("docker", "docker")]' \
+		'exts = {".yaml", ".yml", ".tpl", ".tf", ".hcl", ".mod", ".go", ".toml", ".rs", ".md"}' \
+		'names = {"Dockerfile", "Chart.yaml", "values.yaml", "values-kind.yaml"}' \
+		'skip = {".terraform", ".tofu", "target", "node_modules", ".venv"}' \
+		'items = []' \
+		'for cat, rel in sources:' \
+		'    base = root / rel' \
+		'    if not base.exists():' \
+		'        continue' \
+		'    for p in sorted(base.rglob("*")):' \
+		'        if not p.is_file() or any(part in skip for part in p.parts):' \
+		'            continue' \
+		'        if p.suffix in exts or p.name in names:' \
+		'            srel = p.relative_to(root).as_posix()' \
+		'            out_file = dest / srel' \
+		'            out_file.parent.mkdir(parents=True, exist_ok=True)' \
+		'            data = p.read_bytes()' \
+		'            out_file.write_bytes(data)' \
+		'            items.append({' \
+		'                "id": srel.replace("/", "__"),' \
+		'                "category": cat,' \
+		'                "source_path": srel,' \
+		'                "public_path": "/manifests/" + srel,' \
+		'                "bytes": len(data),' \
+		'                "sha256": hashlib.sha256(data).hexdigest(),' \
+		'            })' \
+		'index = {"schema": "actguard.manifests.v1", "total": len(items), "manifests": items}' \
+		'(dest / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")' \
+		'print(f"Synced {len(items)} manifests to {dest}")' \
+	| $(PYTHON_SYS) -B -
 
 bench: ## Run k6 load/chaos benchmark if installed, else offline Python bench_local.py
 	@if command -v k6 >/dev/null 2>&1; then \
