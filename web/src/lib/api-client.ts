@@ -18,7 +18,12 @@ import {
   buildSpansForPreset,
   PRESETS,
 } from "./fixtures";
-import { computeLedgerEventHash } from "./sha256";
+import { computeLedgerEventHash, GENESIS_PREV_HASH } from "./sha256";
+
+export const NON_COMMITTING_PRESETS = new Set<PresetId>([
+  "preset-timeout-circuit",
+  "preset-tamper-reject",
+]);
 
 export const PER_HOP_TIMEOUT_MS = 8000;
 export const MAX_POLL_ATTEMPTS = 10;
@@ -560,31 +565,54 @@ export class OfflineChaosSimulator {
         });
       }
 
-      const seq = this.ledgerEvents.length + 1;
-      const prevHash = this.ledgerEvents[this.ledgerEvents.length - 1]!.event_hash;
-      const runId = `run-${preset.preset_id.replace("preset-", "")}-${String(seq).padStart(4, "0")}`;
-      const eventHash = computeLedgerEventHash({
-        seq,
-        run_id: runId,
-        preset_id: preset.preset_id,
-        idempotency_key: request.idempotency_key,
-        trace_id: traceId,
-        verdict: preset.expected_verdict,
-        prev_hash: prevHash,
-      });
+      const shouldCommitLedger = !NON_COMMITTING_PRESETS.has(preset.preset_id);
+      const lastEvent = this.ledgerEvents[this.ledgerEvents.length - 1] ?? null;
+      const runIndex = this.runs.size + 1;
+      const runId = `run-${preset.preset_id.replace("preset-", "")}-${String(runIndex).padStart(4, "0")}`;
 
-      const event: LedgerEvent = {
-        seq,
-        run_id: runId,
-        preset_id: preset.preset_id,
-        idempotency_key: request.idempotency_key,
-        trace_id: traceId,
-        verdict: preset.expected_verdict,
-        prev_hash: prevHash,
-        event_hash: eventHash,
-        created_at: new Date().toISOString(),
-      };
-      this.ledgerEvents.push(event);
+      let ledgerHead = lastEvent
+        ? {
+            seq: lastEvent.seq,
+            event_hash: lastEvent.event_hash,
+            prev_hash: lastEvent.prev_hash,
+          }
+        : {
+            seq: 0,
+            event_hash: GENESIS_PREV_HASH,
+            prev_hash: GENESIS_PREV_HASH,
+          };
+
+      if (shouldCommitLedger) {
+        const seq = lastEvent ? lastEvent.seq + 1 : 1;
+        const prevHash = lastEvent ? lastEvent.event_hash : GENESIS_PREV_HASH;
+        const eventHash = computeLedgerEventHash({
+          seq,
+          run_id: runId,
+          preset_id: preset.preset_id,
+          idempotency_key: request.idempotency_key,
+          trace_id: traceId,
+          verdict: preset.expected_verdict,
+          prev_hash: prevHash,
+        });
+
+        const event: LedgerEvent = {
+          seq,
+          run_id: runId,
+          preset_id: preset.preset_id,
+          idempotency_key: request.idempotency_key,
+          trace_id: traceId,
+          verdict: preset.expected_verdict,
+          prev_hash: prevHash,
+          event_hash: eventHash,
+          created_at: new Date().toISOString(),
+        };
+        this.ledgerEvents.push(event);
+        ledgerHead = {
+          seq: event.seq,
+          event_hash: event.event_hash,
+          prev_hash: event.prev_hash,
+        };
+      }
 
       const spans = buildSpansForPreset(preset.preset_id, traceId, this.nextRingId, true);
       this.nextRingId += spans.length;
@@ -612,11 +640,7 @@ export class OfflineChaosSimulator {
             actual: a.expected,
           })),
         },
-        ledger_head: {
-          seq: event.seq,
-          event_hash: event.event_hash,
-          prev_hash: event.prev_hash,
-        },
+        ledger_head: ledgerHead,
         spans_recorded: preset.expected_spans.length,
       };
       this.runs.set(request.idempotency_key, response);

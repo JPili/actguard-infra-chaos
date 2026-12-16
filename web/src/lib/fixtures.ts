@@ -7,6 +7,7 @@ import type {
   PresetId,
   WarmupAcceptedResponse,
 } from "./contracts";
+import syncedManifestIndex from "../../public/manifests/index.json";
 import { computeLedgerEventHash, GENESIS_PREV_HASH } from "./sha256";
 
 export const PRESETS: readonly PresetDefinition[] = [
@@ -441,63 +442,5 @@ export const HOOK_WARMUP_PAYLOAD: WarmupAcceptedResponse = {
   idempotency_key: "idem-coldstart-202a",
 };
 
-export const HYDRATED_MANIFEST_INDEX: ManifestIndex = {
-  schema: "actguard.manifests.v1",
-  total: 4,
-  manifests: [
-    {
-      id: "charts__actguard__Chart.yaml",
-      category: "helm",
-      source_path: "charts/actguard/Chart.yaml",
-      public_path: "/manifests/charts/actguard/Chart.yaml",
-      bytes: 286,
-      sha256: "preview-m3-helm-chart",
-    },
-    {
-      id: "infra__gcp__main.tf",
-      category: "gcp",
-      source_path: "infra/gcp/main.tf",
-      public_path: "/manifests/infra/gcp/main.tf",
-      bytes: 612,
-      sha256: "preview-m3-gcp-tofu",
-    },
-    {
-      id: "infra__aws__main.tf",
-      category: "aws",
-      source_path: "infra/aws/main.tf",
-      public_path: "/manifests/infra/aws/main.tf",
-      bytes: 590,
-      sha256: "preview-m3-aws-tofu",
-    },
-    {
-      id: "docker__Dockerfile",
-      category: "docker",
-      source_path: "docker/Dockerfile",
-      public_path: "/manifests/docker/Dockerfile",
-      bytes: 548,
-      sha256: "preview-m3-docker",
-    },
-  ],
-};
-
-export const INITIAL_MANIFEST_SNIPPETS: Record<string, string> = {
-  "/manifests/charts/actguard/Chart.yaml": `apiVersion: v2
-name: actguard
-description: ActGuard Chaos Engine & Pure-HTTP OTel Collector Helm Chart
-type: application
-version: 0.1.0
-appVersion: "0.1.0"
-# Pod security defaults: runAsNonRoot=true, runAsUser=10001, readOnlyRootFilesystem=true
-# Includes PDB, HPA (autoscaling/v2), and default-deny NetworkPolicy`,
-  "/manifests/infra/gcp/main.tf": `# Zero-idle GCP OpenTofu architecture (enable_ephemeral_gke = false by default)
-# Cloud Run v2 (--use-http2 / h2c on port 8000, min_instance_count = 0)
-# Spot GKE Autopilot (0.25 vCPU / 512 MiB) burst gated <= 4h TTL and <= $8.00 cap
-# Zero idle GKE, Cloud SQL, Cloud NAT, External ALB, or GCE VMs`,
-  "/manifests/infra/aws/main.tf": `# Dual-cloud AWS OpenTofu architecture (verified via native mock_provider "aws" {})
-# Isolated VPC subnets, IAM IRSA OIDC role, encrypted private RDS PostgreSQL,
-# TLS-enforced MSK cluster, and EKS/ECS compute definitions`,
-  "/manifests/docker/Dockerfile": `# Consolidated <= 512 MB / 0.1 vCPU multi-stage sandbox
-# Stage 1: Go PID 1 signal-reaping supervisor (lazy-spawns FastAPI on port 8001)
-# Stage 2: Pure-Rust musl veriledger-verify CLI (veriledger.v1 SHA-256 verifier)
-# Stage 3: python:3.12-slim non-root 10001, MALLOC_ARENA_MAX=2, zero grpcio`,
-};
+export const HYDRATED_MANIFEST_INDEX: ManifestIndex =
+  syncedManifestIndex as ManifestIndex;

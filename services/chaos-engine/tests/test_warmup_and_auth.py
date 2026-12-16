@@ -142,10 +142,12 @@ async def test_warmup_202_state_machine_and_connect_aliases() -> None:
             )
             assert dup_post.status_code == 202
 
-            # Poll 1 -> still warming_up (attempt 2)
+            # Poll 1 -> still warming_up (attempt 2), no traceparent header supplied
             poll1 = await client.get("/v1/chaos/runs/idem-warmup-001", headers=headers)
             assert poll1.status_code == 202
             assert poll1.json()["attempt"] == 2
+            assert poll1.json()["trace_id"] == p1["trace_id"]
+            assert poll1.headers["traceparent"][3:35] == p1["trace_id"]
 
             # Poll 2 via ConnectRPC unary alias -> converges to 200 completed
             poll2 = await client.post(
@@ -156,6 +158,9 @@ async def test_warmup_202_state_machine_and_connect_aliases() -> None:
             assert poll2.status_code == 200
             done = poll2.json()
             assert done["status"] == "completed"
+            assert done["trace_id"] == p1["trace_id"]
+            assert done["traceparent"][3:35] == done["trace_id"]
+            assert poll2.headers["traceparent"] == done["traceparent"]
             assert done["oracle_verdict"]["verdict"] == "PASS"
             assert done["spans_recorded"] == 4
 

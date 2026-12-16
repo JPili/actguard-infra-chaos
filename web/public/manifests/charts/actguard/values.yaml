@@ -107,6 +107,8 @@ testPostgres:
     repository: postgres
     tag: "16-alpine"
     pullPolicy: IfNotPresent
+  uid: 70
+  gid: 70
   port: 5432
   database: actguard
   user: actguard

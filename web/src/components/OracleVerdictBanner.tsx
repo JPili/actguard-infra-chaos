@@ -44,6 +44,11 @@ export function OracleVerdictBanner({
             <span className="badge badge-signal" data-testid="replay-badge">
               IDEMPOTENT REPLAY · 0 NEW WRITES
             </span>
+          ) : run.preset_id === "preset-timeout-circuit" ||
+            run.preset_id === "preset-tamper-reject" ? (
+            <span className="badge badge-neutral" data-testid="no-commit-badge">
+              0 LEDGER WRITES (DEFENSIVE)
+            </span>
           ) : (
             <span className="badge badge-neutral">NEW COMMIT</span>
           )}

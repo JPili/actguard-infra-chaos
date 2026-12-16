@@ -6,11 +6,7 @@ import type {
   ManifestIndex,
   ManifestIndexItem,
 } from "@/lib/contracts";
-import {
-  HYDRATED_MANIFEST_INDEX,
-  INITIAL_MANIFEST_SNIPPETS,
-  PRESETS,
-} from "@/lib/fixtures";
+import { HYDRATED_MANIFEST_INDEX, PRESETS } from "@/lib/fixtures";
 import { CopyIcon } from "./Icons";
 
 type ExplorerTab = ManifestCategory | "presets";
@@ -31,9 +27,7 @@ export function ArtifactExplorer() {
   const [selectedPath, setSelectedPath] = useState<string>(
     HYDRATED_MANIFEST_INDEX.manifests[0]?.public_path ?? "",
   );
-  const [fileContents, setFileContents] = useState<Record<string, string>>(
-    INITIAL_MANIFEST_SNIPPETS,
-  );
+  const [fileContents, setFileContents] = useState<Record<string, string>>({});
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,9 +58,15 @@ export function ArtifactExplorer() {
     const items = manifestIndex.manifests.filter(
       (item) => item.category === activeTab,
     );
-    const first = items[0];
-    if (first && !items.some((i) => i.public_path === selectedPath)) {
-      setSelectedPath(first.public_path);
+    const preferred =
+      items.find(
+        (i) =>
+          i.source_path.endsWith("/main.tf") ||
+          i.source_path.endsWith("/Chart.yaml") ||
+          i.source_path.endsWith("/Dockerfile"),
+      ) ?? items[0];
+    if (preferred && !items.some((i) => i.public_path === selectedPath)) {
+      setSelectedPath(preferred.public_path);
     }
   }, [activeTab, manifestIndex, selectedPath]);
 

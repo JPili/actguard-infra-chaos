@@ -34,7 +34,14 @@ from app.storage import (
     RunNotFoundError,
     SqliteStorage,
 )
-from app.telemetry import PureHttpOtlpEmitter, SynthesizedSpan, resolve_traceparent
+from app.telemetry import (
+    PureHttpOtlpEmitter,
+    SynthesizedSpan,
+    build_traceparent,
+    generate_span_id,
+    parse_traceparent,
+    resolve_traceparent,
+)
 
 _IDEM_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 _TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -378,6 +385,10 @@ def create_app(
         if isinstance(result, ChaosRunResponse):
             await _maybe_export_otlp(result.trace_id)
             tp = result.traceparent
+        else:
+            parsed = parse_traceparent(tp)
+            if parsed is None or parsed[0] != result.trace_id:
+                tp = build_traceparent(result.trace_id, generate_span_id())
         return _run_to_response(result, tp)
 
     @fastapi_app.get("/v1/chaos/runs/{idempotency_key}")

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { buildEdgeSpan } from "../src/index";
+import worker, { buildEdgeSpan, resolveOtlpTracesUrl } from "../src/index";
 import {
   computeStripeTestSignatureHeader,
   MAX_BODY_BYTES,
@@ -408,8 +408,11 @@ describe("ActGuard Edge Gateway", () => {
       if (u === "https://neon.internal/sql") {
         const parsed = JSON.parse(String(init?.body ?? "{}")) as { query: string };
         neonQueries.push(parsed.query);
-        if (parsed.query.includes("COUNT(*)")) {
+        if (parsed.query.includes("COUNT(*)") && parsed.query.includes("otel_spans")) {
           return new Response(JSON.stringify({ rows: [{ total: 1 }] }), { status: 200 });
+        }
+        if (parsed.query.includes("COUNT(*)") && parsed.query.includes("veriledger_events")) {
+          return new Response(JSON.stringify({ rows: [{ total: 5 }] }), { status: 200 });
         }
         if (parsed.query.includes("otel_spans")) {
           return new Response(
@@ -433,19 +436,31 @@ describe("ActGuard Edge Gateway", () => {
             { status: 200 },
           );
         }
+        // Simulate ORDER BY seq DESC LIMIT 2 returning newest 2 rows out of 5 total
         return new Response(
           JSON.stringify({
             rows: [
               {
-                seq: 1,
-                run_id: "run-001",
-                preset_id: "preset-http-500-burst",
-                idempotency_key: "idem-neon-001",
+                seq: 5,
+                run_id: "run-005",
+                preset_id: "preset-tamper-reject",
+                idempotency_key: "idem-neon-005",
                 trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
                 verdict: "PASS",
-                prev_hash: "sha256:" + "0".repeat(64),
-                event_hash: "sha256:" + "a".repeat(64),
-                created_at: "2026-12-16T23:00:00Z",
+                prev_hash: "sha256:" + "d".repeat(64),
+                event_hash: "sha256:" + "e".repeat(64),
+                created_at: "2026-12-16T23:05:00Z",
+              },
+              {
+                seq: 4,
+                run_id: "run-004",
+                preset_id: "preset-timeout-circuit",
+                idempotency_key: "idem-neon-004",
+                trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+                verdict: "PASS",
+                prev_hash: "sha256:" + "c".repeat(64),
+                event_hash: "sha256:" + "d".repeat(64),
+                created_at: "2026-12-16T23:04:00Z",
               },
             ],
           }),
@@ -479,7 +494,7 @@ describe("ActGuard Edge Gateway", () => {
     expect(spansJson.spans).toHaveLength(1);
 
     const ledgerResp = await worker.fetch(
-      new Request("https://actguard.example.com/api/ledger?limit=10"),
+      new Request("https://actguard.example.com/api/ledger?limit=2"),
       env,
       ctx,
     );
@@ -488,12 +503,64 @@ describe("ActGuard Edge Gateway", () => {
       schema: string;
       total_events: number;
       chain_intact: boolean;
-      events: unknown[];
+      head_hash: string;
+      events: Array<{ seq: number; event_hash: string }>;
     };
     expect(ledgerJson.schema).toBe("veriledger.v1");
-    expect(ledgerJson.total_events).toBe(1);
+    expect(ledgerJson.total_events).toBe(5);
     expect(ledgerJson.chain_intact).toBe(true);
-    expect(neonQueries.length).toBe(3);
+    expect(ledgerJson.head_hash).toBe("sha256:" + "e".repeat(64));
+    expect(ledgerJson.events.map((e) => e.seq)).toEqual([4, 5]);
+    expect(neonQueries.some((q) => q.includes("ORDER BY seq DESC LIMIT $1"))).toBe(true);
+    expect(neonQueries.length).toBe(4);
+  });
+
+  it("normalizes OTEL_EXPORTER_OTLP_ENDPOINT with /v1/traces suffix when exporting edge spans", async () => {
+    expect(resolveOtlpTracesUrl(undefined)).toBeNull();
+    expect(resolveOtlpTracesUrl("  ")).toBeNull();
+    expect(resolveOtlpTracesUrl("http://otel-collector:4318")).toBe(
+      "http://otel-collector:4318/v1/traces",
+    );
+    expect(resolveOtlpTracesUrl("http://otel-collector:4318/")).toBe(
+      "http://otel-collector:4318/v1/traces",
+    );
+    expect(resolveOtlpTracesUrl("http://otel-collector:4318/v1/traces")).toBe(
+      "http://otel-collector:4318/v1/traces",
+    );
+
+    const exportedUrls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.includes("/v1/traces")) {
+        exportedUrls.push(u);
+        return new Response("{}", { status: 200 });
+      }
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv({
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/",
+    });
+    const ctx = new MockExecutionContext();
+
+    const resp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-otlp-path-001",
+        }),
+      ),
+      env,
+      ctx,
+    );
+    await ctx.flush();
+    expect(resp.status).toBe(200);
+    expect(exportedUrls).toEqual(["http://otel-collector:4318/v1/traces"]);
   });
 
   it("enforces Sec-Fetch-Site / Origin check and injects X-Origin-Secret + traceparent upstream", async () => {

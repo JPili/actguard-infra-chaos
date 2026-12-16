@@ -33,7 +33,12 @@ from app.models import (
 )
 from app.oracle import evaluate_oracle
 from app.simulator import SimulationResult, run_simulation
-from app.telemetry import SynthesizedSpan, redact_attributes
+from app.telemetry import (
+    SynthesizedSpan,
+    build_traceparent,
+    parse_traceparent,
+    redact_attributes,
+)
 
 
 class IdempotencyMismatchError(Exception):
@@ -159,6 +164,15 @@ CREATE TABLE IF NOT EXISTS chaos_runs (
   updated_at       TEXT NOT NULL
 );
 """
+
+
+def _resolve_effective_traceparent(
+    incoming_traceparent: str, trace_id: str, sim: SimulationResult
+) -> str:
+    parsed = parse_traceparent(incoming_traceparent)
+    if parsed is not None and parsed[0] == trace_id:
+        return incoming_traceparent
+    return build_traceparent(trace_id, sim.spans[0].span_id)
 
 
 def _build_completed_response(
@@ -350,11 +364,12 @@ class SqliteStorage(ChaosStorage):
             )
 
         self._insert_spans_sync(conn, sim.spans)
+        effective_traceparent = _resolve_effective_traceparent(traceparent, trace_id, sim)
         response = _build_completed_response(
             sim=sim,
             oracle_verdict=oracle_verdict,
             trace_id=trace_id,
-            traceparent=traceparent,
+            traceparent=effective_traceparent,
             ledger_head=ledger_head,
         )
         payload_json = json.dumps(response.model_dump(by_alias=True))
@@ -628,6 +643,7 @@ class PostgresStorage(ChaosStorage):
             await psycopg.AsyncConnection.connect(self._database_url) as conn,
             conn.transaction(),
         ):
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('actguard_schema_init'))")
             await conn.execute(ddl)
 
     async def close(self) -> None:
@@ -773,11 +789,12 @@ class PostgresStorage(ChaosStorage):
             )
 
         await self._insert_spans_tx(conn, sim.spans)
+        effective_traceparent = _resolve_effective_traceparent(traceparent, trace_id, sim)
         response = _build_completed_response(
             sim=sim,
             oracle_verdict=oracle_verdict,
             trace_id=trace_id,
-            traceparent=traceparent,
+            traceparent=effective_traceparent,
             ledger_head=ledger_head,
         )
         payload_json = json.dumps(response.model_dump(by_alias=True))
@@ -1079,43 +1096,46 @@ class NeonHttpStorage(ChaosStorage):
             for r in rows
         ]
 
-    async def insert_spans(self, spans: Sequence[SynthesizedSpan]) -> int:
-        async with self._lock:
-            for sp in spans:
-                clean_attrs = redact_attributes(sp.attributes)
-                await self._query(
-                    """
-                    INSERT INTO otel_spans
-                      (trace_id, span_id, parent_span_id, service_name, span_name, kind,
-                       status_code, start_time_ns, duration_ns, attributes)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-                    ON CONFLICT (trace_id, span_id) DO NOTHING
-                    """,
-                    (
-                        sp.trace_id,
-                        sp.span_id,
-                        sp.parent_span_id,
-                        sp.service_name,
-                        sp.span_name,
-                        sp.kind,
-                        sp.status_code,
-                        sp.start_time_ns,
-                        sp.duration_ns,
-                        json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
-                    ),
-                )
-            offset_val = max(0, self.ring_buffer_max - 1)
+    async def _insert_spans_locked(self, spans: Sequence[SynthesizedSpan]) -> int:
+        for sp in spans:
+            clean_attrs = redact_attributes(sp.attributes)
             await self._query(
                 """
-                DELETE FROM otel_spans
-                WHERE ring_id < (
-                  SELECT ring_id FROM otel_spans ORDER BY ring_id DESC OFFSET $1 LIMIT 1
-                )
+                INSERT INTO otel_spans
+                  (trace_id, span_id, parent_span_id, service_name, span_name, kind,
+                   status_code, start_time_ns, duration_ns, attributes)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+                ON CONFLICT (trace_id, span_id) DO NOTHING
                 """,
-                (offset_val,),
+                (
+                    sp.trace_id,
+                    sp.span_id,
+                    sp.parent_span_id,
+                    sp.service_name,
+                    sp.span_name,
+                    sp.kind,
+                    sp.status_code,
+                    sp.start_time_ns,
+                    sp.duration_ns,
+                    json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
+                ),
             )
-            cnt_rows = await self._query("SELECT COUNT(*) AS cnt FROM otel_spans")
-            return int(cnt_rows[0]["cnt"]) if cnt_rows else 0
+        offset_val = max(0, self.ring_buffer_max - 1)
+        await self._query(
+            """
+            DELETE FROM otel_spans
+            WHERE ring_id < (
+              SELECT ring_id FROM otel_spans ORDER BY ring_id DESC OFFSET $1 LIMIT 1
+            )
+            """,
+            (offset_val,),
+        )
+        cnt_rows = await self._query("SELECT COUNT(*) AS cnt FROM otel_spans")
+        return int(cnt_rows[0]["cnt"]) if cnt_rows else 0
+
+    async def insert_spans(self, spans: Sequence[SynthesizedSpan]) -> int:
+        async with self._lock:
+            return await self._insert_spans_locked(spans)
 
     async def start_or_get_run(
         self,
@@ -1232,11 +1252,13 @@ class NeonHttpStorage(ChaosStorage):
                 ledger_head = LedgerHeadSummary(
                     seq=0, event_hash=GENESIS_HASH, prev_hash=GENESIS_HASH
                 )
+            await self._insert_spans_locked(sim.spans)
+            effective_traceparent = _resolve_effective_traceparent(traceparent, trace_id, sim)
             response = _build_completed_response(
                 sim=sim,
                 oracle_verdict=oracle_verdict,
                 trace_id=trace_id,
-                traceparent=traceparent,
+                traceparent=effective_traceparent,
                 ledger_head=ledger_head,
             )
             await self._query(
@@ -1354,11 +1376,15 @@ class NeonHttpStorage(ChaosStorage):
                 ledger_head = LedgerHeadSummary(
                     seq=0, event_hash=GENESIS_HASH, prev_hash=GENESIS_HASH
                 )
+            await self._insert_spans_locked(sim.spans)
+            effective_traceparent = _resolve_effective_traceparent(
+                traceparent, stored_trace_id, sim
+            )
             response = _build_completed_response(
                 sim=sim,
                 oracle_verdict=oracle_verdict,
                 trace_id=stored_trace_id,
-                traceparent=traceparent,
+                traceparent=effective_traceparent,
                 ledger_head=ledger_head,
             )
             await self._query(

@@ -310,6 +310,10 @@ jobs:
             apiVersion: kind.x-k8s.io/v1alpha4
             nodes:
               - role: control-plane
+                extraPortMappings:
+                  - containerPort: 30080
+                    hostPort: 8000
+                    protocol: TCP
               - role: worker
               - role: worker
 
@@ -335,14 +339,13 @@ jobs:
             --set image.tag=ci \
             --set image.pullPolicy=Never \
             --wait --timeout=240s
-          kubectl get pods -o wide
+          kubectl patch svc actguard --type='json' \
+            -p='[{"op":"replace","path":"/spec/type","value":"NodePort"},{"op":"add","path":"/spec/ports/0/nodePort","value":30080}]'
+          kubectl get svc,pods -o wide
 
       - name: Run k6 steady load + live pod-kill chaos + Rust SHA-256 verification
         run: |
           ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || echo "dev-origin-secret-actguard")
-          kubectl port-forward svc/actguard 8000:8000 &
-          PF_PID=$!
-          trap "kill ${PF_PID} || true" EXIT
 
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
@@ -355,8 +358,9 @@ jobs:
           K6_PID=$!
 
           sleep 8
-          echo "=== Injecting live pod kill mid-load ==="
-          kubectl delete pod -l app.kubernetes.io/name=actguard --force=false --wait=false | head -n 1 || true
+          POD_TO_KILL=$(kubectl get pods -l app.kubernetes.io/name=actguard -o jsonpath='{.items[-1].metadata.name}')
+          echo "=== Injecting live pod kill mid-load: ${POD_TO_KILL} ==="
+          kubectl delete pod "${POD_TO_KILL}" --force=false --wait=false
           wait "${K6_PID}"
 
           kubectl rollout status deployment/actguard --timeout=120s

@@ -328,4 +328,46 @@ describe("OfflineChaosSimulator", () => {
     expect(mismatch.status).toBe("error");
     expect(mismatch.error).toContain("IDEMPOTENCY_KEY_MISMATCH");
   });
+
+  it("commits 0 new veriledger.v1 events for preset-timeout-circuit and preset-tamper-reject (zero_orphan_writes)", async () => {
+    const sim = new OfflineChaosSimulator();
+    const beforeCount = sim.getLedger().length;
+    const beforeHead = sim.getLedger()[beforeCount - 1]!;
+
+    const timeoutRun = await sim.run(
+      {
+        preset_id: "preset-timeout-circuit",
+        idempotency_key: "idem-timeout-check-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: false,
+      },
+      { warmupMs: 0, sleepImpl: async () => undefined },
+    );
+
+    expect(timeoutRun.status).toBe("completed");
+    expect(timeoutRun.result?.oracle_verdict.verdict).toBe("PASS");
+    expect(sim.getLedger().length).toBe(beforeCount);
+    expect(timeoutRun.result?.ledger_head.seq).toBe(beforeHead.seq);
+    expect(timeoutRun.result?.ledger_head.event_hash).toBe(
+      beforeHead.event_hash,
+    );
+
+    const tamperRun = await sim.run(
+      {
+        preset_id: "preset-tamper-reject",
+        idempotency_key: "idem-tamper-check-01",
+        target_mode: "standalone_simulator",
+        simulate_cold_start: false,
+      },
+      { warmupMs: 0, sleepImpl: async () => undefined },
+    );
+
+    expect(tamperRun.status).toBe("completed");
+    expect(tamperRun.result?.oracle_verdict.verdict).toBe("PASS");
+    expect(sim.getLedger().length).toBe(beforeCount);
+    expect(tamperRun.result?.ledger_head.seq).toBe(beforeHead.seq);
+    expect(tamperRun.result?.ledger_head.event_hash).toBe(
+      beforeHead.event_hash,
+    );
+  });
 });

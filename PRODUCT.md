@@ -40,7 +40,7 @@ Operates in standalone `demo` integrity mode (`target_mode: "standalone_simulato
 - `services/chaos-engine/` (FastAPI + Pydantic v2 exogenous chaos engine, simulator, deterministic oracle, SHA-256 ledger, pure-HTTP OTLP emitter).
 - `edge/` (Cloudflare Workers gateway, Free SQLite `GlobalGateDO`, `Sec-Fetch-Site` / `415` / `<= 16 KB` guards, header redaction, Neon read cache, 12h Aiven Kafka heartbeat).
 - `README.md` and `docs/adr/0001..0004`.
-- **Pending M4 Evidence (Explicit Absence):** `charts/actguard/`, `infra/gcp/`, `infra/aws/`, and `docker/` are authored in Milestone 4 and synced via `make sync-manifests`. Until M4 completes, `web/public/manifests/index.json` provides a verified initial manifest catalog and preview snippets aligned with `SPEC.md` §5 without inventing live cluster benchmarks or external deploy URLs.
+- `charts/actguard/`, `infra/gcp/`, `infra/aws/`, `docker/`, `benchmarks/`, and `.github/workflows/ci.yml` (32 synced manifest files indexed in `web/public/manifests/index.json` via `make sync-manifests`).
 
 ## Product Principles
 

@@ -53,9 +53,9 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
-        fsGroup: 999
+        runAsUser: {{ .Values.testPostgres.uid | default 70 }}
+        runAsGroup: {{ .Values.testPostgres.gid | default 70 }}
+        fsGroup: {{ .Values.testPostgres.gid | default 70 }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -64,7 +64,7 @@ spec:
           imagePullPolicy: {{ .Values.testPostgres.image.pullPolicy }}
           securityContext:
             runAsNonRoot: true
-            runAsUser: 999
+            runAsUser: {{ .Values.testPostgres.uid | default 70 }}
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -74,6 +74,9 @@ spec:
             - name: postgres
               containerPort: {{ .Values.testPostgres.port }}
               protocol: TCP
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
           envFrom:
             - secretRef:
                 name: {{ include "actguard.testPostgresName" . }}

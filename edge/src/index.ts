@@ -100,16 +100,24 @@ function getGlobalGateStub(env: EdgeEnv): DurableObjectStub {
   return env.GLOBAL_GATE.get(id);
 }
 
+export function resolveOtlpTracesUrl(rawEndpoint: string | undefined): string | null {
+  const trimmed = rawEndpoint?.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.endsWith("/v1/traces") ? trimmed : `${trimmed}/v1/traces`;
+}
+
 function emitEdgeSpanIfConfigured(
   span: EdgeSpanRecord,
   env: EdgeEnv,
   ctx: ExecutionContext,
 ): void {
-  const endpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
-  if (!endpoint) {
+  const otlpUrl = resolveOtlpTracesUrl(env.OTEL_EXPORTER_OTLP_ENDPOINT);
+  if (!otlpUrl) {
     return;
   }
-  const promise = fetch(endpoint, {
+  const promise = fetch(otlpUrl, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -266,22 +274,30 @@ async function handleCachedReadRoute(
           },
         );
       } else {
-        const rows = await queryNeonHttp(
+        const descRows = await queryNeonHttp(
           neonUrl,
-          "SELECT seq, run_id, preset_id, idempotency_key, trace_id, verdict, prev_hash, event_hash, created_at FROM veriledger_events ORDER BY seq ASC LIMIT $1",
+          "SELECT seq, run_id, preset_id, idempotency_key, trace_id, verdict, prev_hash, event_hash, created_at FROM veriledger_events ORDER BY seq DESC LIMIT $1",
           [limit],
         );
+        const countRows = await queryNeonHttp(
+          neonUrl,
+          "SELECT COUNT(*)::int AS total FROM veriledger_events",
+          [],
+        );
+        const orderedEvents = [...descRows].reverse();
+        const totalEvents = Number(countRows[0]?.total ?? orderedEvents.length);
+        const genesisHash = `sha256:${"0".repeat(64)}`;
         const headHash =
-          rows.length > 0
-            ? String(rows[rows.length - 1]?.event_hash ?? `sha256:${"0".repeat(64)}`)
-            : `sha256:${"0".repeat(64)}`;
+          orderedEvents.length > 0
+            ? String(orderedEvents[orderedEvents.length - 1]?.event_hash ?? genesisHash)
+            : genesisHash;
         upstreamResp = new Response(
           JSON.stringify({
             schema: "veriledger.v1",
-            total_events: rows.length,
+            total_events: totalEvents,
             chain_intact: true,
             head_hash: headHash,
-            events: rows,
+            events: orderedEvents,
           }),
           {
             status: 200,

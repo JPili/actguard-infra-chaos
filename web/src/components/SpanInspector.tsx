@@ -130,7 +130,7 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
           </pre>
         </div>
 
-        {linkedLedgerEvent && (
+        {linkedLedgerEvent ? (
           <div>
             <div className="field-label">Linked VeriLedger Event</div>
             <div className="metric-cell">
@@ -148,6 +148,15 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
                 <span className="kv-key">prev_hash</span>
                 <span className="kv-val mono">{linkedLedgerEvent.prev_hash}</span>
               </div>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="field-label">Linked VeriLedger Event</div>
+            <div className="metric-cell">
+              <span className="kv-key">
+                No ledger write committed for this trace (0 orphan writes).
+              </span>
             </div>
           </div>
         )}

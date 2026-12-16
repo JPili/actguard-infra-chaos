@@ -107,10 +107,29 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("span-inspector")).toContainText("[REDACTED]");
 
-    // 4. Switch Artifact Explorer tabs via keyboard/click
+    // 4. Switch Artifact Explorer tabs and assert real synced M4 manifest contents (zero M3 stubs)
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "32 synced manifests",
+    );
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      'appVersion: "0.1.0"',
+    );
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "ActGuard exogenous chaos engine, W3C OpenTelemetry collector",
+    );
     await page.getByTestId("artifact-tab-gcp").click();
     await expect(page.getByTestId("artifact-explorer")).toContainText(
       "infra/gcp/main.tf",
+    );
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "google_cloud_run_v2_service",
+    );
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "min_instance_count = 0",
+    );
+    await page.getByRole("button", { name: /infra\/gcp\/\.checkov\.yaml/ }).click();
+    await expect(page.getByTestId("artifact-explorer")).toContainText(
+      "soft-fail: false",
     );
     await page.getByTestId("artifact-tab-presets").click();
     await expect(page.getByTestId("artifact-explorer")).toContainText(

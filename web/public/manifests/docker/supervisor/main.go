@@ -158,6 +158,7 @@ func (s *supervisor) shutdownChild() {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
+		reapZombies(s)
 		s.mu.Lock()
 		alive := s.childPID != 0
 		s.mu.Unlock()

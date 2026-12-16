@@ -63,8 +63,8 @@
       "category": "helm",
       "source_path": "charts/actguard/templates/postgres-test.yaml",
       "public_path": "/manifests/charts/actguard/templates/postgres-test.yaml",
-      "bytes": 3481,
-      "sha256": "df9fc0788f2bde91238c7b4d8533f6a9ad7da34ca49d93183e28567b2be625ed"
+      "bytes": 3736,
+      "sha256": "dbad0943b3d4b08a8f6f941ee0f953c856a35a5c6e60db2ae175f888737aeedf"
     },
     {
       "id": "charts__actguard__templates__service.yaml",
@@ -87,8 +87,8 @@
       "category": "helm",
       "source_path": "charts/actguard/values.yaml",
       "public_path": "/manifests/charts/actguard/values.yaml",
-      "bytes": 2094,
-      "sha256": "ee2066d3ffb151a7edb6d0581f34f4462528c929fe9a8fc1342a8def5099a123"
+      "bytes": 2114,
+      "sha256": "d607b1d18ef5536c3847dc3ba5673f9e8d2ac66239a45f493892f850f6776afb"
     },
     {
       "id": "infra__gcp__.checkov.yaml",
@@ -239,8 +239,8 @@
       "category": "docker",
       "source_path": "docker/supervisor/main.go",
       "public_path": "/manifests/docker/supervisor/main.go",
-      "bytes": 8244,
-      "sha256": "90e76737769adecb08706d60942ebd46eeae7ddf84724921781538df95245ee6"
+      "bytes": 8261,
+      "sha256": "d400406993a0279d88e6b5e8ba8313883f409d46a30a0f63276bf13abd8e9389"
     },
     {
       "id": "docker__verifier__Cargo.toml",

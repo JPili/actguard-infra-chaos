@@ -204,20 +204,6 @@ export default function ConsolePage() {
         spans.find((s) => s.span_name === "otel.redactor.scrub") ??
         spans[0] ??
         null;
-      const tamperBase = {
-        seq: 2,
-        run_id: "run-tamper-reject-0002",
-        preset_id: "preset-tamper-reject" as const,
-        idempotency_key: tamperKey,
-        trace_id: traceId,
-        verdict: "PASS" as const,
-        prev_hash: BASELINE_LEDGER_EVENT.event_hash,
-        created_at: "2026-12-16T22:59:00Z",
-      };
-      const tamperEvent = {
-        ...tamperBase,
-        event_hash: computeLedgerEventHash(tamperBase),
-      };
       setRunnerState({
         status: "completed",
         phase: null,
@@ -229,7 +215,7 @@ export default function ConsolePage() {
         idempotencyKey: tamperKey,
         result: {
           schema: "actguard.v1",
-          run_id: tamperEvent.run_id,
+          run_id: "run-tamper-reject-0002",
           preset_id: "preset-tamper-reject",
           status: "completed",
           idempotent_replay: false,
@@ -264,14 +250,14 @@ export default function ConsolePage() {
             ],
           },
           ledger_head: {
-            seq: tamperEvent.seq,
-            event_hash: tamperEvent.event_hash,
-            prev_hash: tamperEvent.prev_hash,
+            seq: BASELINE_LEDGER_EVENT.seq,
+            event_hash: BASELINE_LEDGER_EVENT.event_hash,
+            prev_hash: BASELINE_LEDGER_EVENT.prev_hash,
           },
           spans_recorded: 3,
         },
         spans,
-        ledger: [BASELINE_LEDGER_EVENT, tamperEvent],
+        ledger: [BASELINE_LEDGER_EVENT],
         chainIntact: true,
         error: null,
       });
@@ -421,9 +407,7 @@ export default function ConsolePage() {
   const linkedLedgerEvent =
     runnerState.ledger.find(
       (ev) => ev.trace_id === (selectedSpan?.trace_id ?? activeRun.trace_id),
-    ) ??
-    runnerState.ledger[runnerState.ledger.length - 1] ??
-    null;
+    ) ?? null;
 
   return (
     <div className="console-shell" data-console-state={hookState}>

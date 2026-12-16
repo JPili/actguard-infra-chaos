@@ -118,15 +118,22 @@ async def test_tamper_reject_probe_stores_redacted_headers() -> None:
 
 async def test_neon_http_storage_mock_adapter() -> None:
     queries: list[str] = []
+    inserted_spans = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal inserted_spans
         body = json.loads(request.content.decode("utf-8"))
         sql = body["query"]
         queries.append(sql)
+        if "FROM chaos_runs" in sql:
+            return httpx.Response(200, json={"rows": []})
         if "FROM veriledger_events" in sql:
             return httpx.Response(200, json={"rows": []})
+        if "INSERT INTO otel_spans" in sql:
+            inserted_spans += 1
+            return httpx.Response(200, json={"rows": []})
         if "SELECT COUNT(*) AS cnt FROM otel_spans" in sql:
-            return httpx.Response(200, json={"rows": [{"cnt": 1}]})
+            return httpx.Response(200, json={"rows": [{"cnt": min(inserted_spans, 5000)}]})
         return httpx.Response(200, json={"rows": []})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -150,6 +157,27 @@ async def test_neon_http_storage_mock_adapter() -> None:
         )
         assert count == 1
         assert any("DELETE FROM otel_spans" in q for q in queries)
+
+        queries.clear()
+        inserted_spans = 0
+        trace_id = "e" * 32
+        run_resp = await store.start_or_get_run(
+            preset_id="preset-http-500-burst",
+            idempotency_key="idem-neon-run-01",
+            trace_id=trace_id,
+            traceparent=f"00-{trace_id}-{'2' * 16}-01",
+            incoming_parent_span_id=None,
+            warmup_cycles=0,
+            webhook_secret="whsec_test_neon",
+        )
+        assert run_resp.status == "completed"
+        assert run_resp.spans_recorded == 6
+        assert inserted_spans == 6
+        assert any("INSERT INTO otel_spans" in q for q in queries)
+        assert any("DELETE FROM otel_spans" in q for q in queries)
+        assert any("INSERT INTO veriledger_events" in q for q in queries)
+        assert any("INSERT INTO chaos_runs" in q for q in queries)
+
         verify = await store.verify_ledger()
         assert verify.chain_intact is True
         assert verify.total_events == 0
