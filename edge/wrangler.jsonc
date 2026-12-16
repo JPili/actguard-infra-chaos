@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "actguard-infra-chaos-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../web/out",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "ratelimits": [
+    {
+      "name": "CHAOS_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GLOBAL_GATE",
+        "class_name": "GlobalGateDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GlobalGateDO"]
+    }
+  ],
+  "triggers": {
+    "crons": ["0 */12 * * *"]
+  },
+  "vars": {
+    "ENGINE_BASE_URL": "http://127.0.0.1:8000",
+    "AIVEN_PROJECT": "actguard-demo",
+    "AIVEN_SERVICE": "actguard-kafka",
+    "UPSTREAM_WARMUP_MS": "3000"
+  }
+}

@@ -1,0 +1,845 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker, { buildEdgeSpan } from "../src/index";
+import {
+  computeStripeTestSignatureHeader,
+  MAX_BODY_BYTES,
+  parseTraceparent,
+  redactHeaders,
+} from "../src/guards";
+import { PRESET_CATALOG } from "../src/presets";
+import {
+  createTestEdgeEnv,
+  installMockDefaultCache,
+  MockExecutionContext,
+} from "./shims";
+
+function makeChaosRequest(
+  body: string | ReadableStream<Uint8Array>,
+  headers: Record<string, string> = {},
+  url = "https://actguard.example.com/api/chaos/run",
+): Request {
+  const merged = new Headers({
+    "content-type": "application/json",
+    "sec-fetch-site": "same-origin",
+    "cf-connecting-ip": "203.0.113.10",
+    ...headers,
+  });
+  return new Request(url, {
+    method: "POST",
+    headers: merged,
+    body,
+    // @ts-expect-error Node fetch requires duplex for ReadableStream bodies
+    duplex: body instanceof ReadableStream ? "half" : undefined,
+  });
+}
+
+describe("ActGuard Edge Gateway", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    installMockDefaultCache();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("enforces preset allowlist before calling upstream", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    const badResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-unknown-evil",
+          idempotency_key: "idem-12345678",
+        }),
+      ),
+      env,
+      ctx,
+    );
+
+    expect(badResp.status).toBe(400);
+    const badJson = (await badResp.json()) as { error_code: string; schema: string };
+    expect(badJson.schema).toBe("actguard.v1");
+    expect(badJson.error_code).toBe("UNKNOWN_PRESET");
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    expect(PRESET_CATALOG.map((p) => p.preset_id)).toEqual([
+      "preset-http-500-burst",
+      "preset-cold-start-202",
+      "preset-duplicate-webhook",
+      "preset-timeout-circuit",
+      "preset-tamper-reject",
+    ]);
+  });
+
+  it("enforces 6/60s per-IP rate limit on mutations while keeping polls/reads exempt", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      if (u.includes("/v1/chaos/runs/")) {
+        return new Response(JSON.stringify({ status: "completed" }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ schema: "actguard.v1", status: "completed" }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    for (let i = 1; i <= 6; i++) {
+      const resp = await worker.fetch(
+        makeChaosRequest(
+          JSON.stringify({
+            preset_id: "preset-http-500-burst",
+            idempotency_key: `idem-ip-test-${i}`,
+          }),
+          { "cf-connecting-ip": "198.51.100.7" },
+        ),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(200);
+    }
+
+    const blocked = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-ip-test-7",
+        }),
+        { "cf-connecting-ip": "198.51.100.7" },
+      ),
+      env,
+      ctx,
+    );
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBe("60");
+    const blockedJson = (await blocked.json()) as { error_code: string };
+    expect(blockedJson.error_code).toBe("IP_RATE_LIMITED");
+
+    // Different IP still allowed
+    const otherIp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-ip-test-other",
+        }),
+        { "cf-connecting-ip": "198.51.100.8" },
+      ),
+      env,
+      ctx,
+    );
+    expect(otherIp.status).toBe(200);
+
+    // Poll & readyz routes from exhausted IP remain exempt from 6/60s/IP cap
+    const pollResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/chaos/runs/idem-ip-test-1", {
+        method: "GET",
+        headers: { "cf-connecting-ip": "198.51.100.7" },
+      }),
+      env,
+      ctx,
+    );
+    expect(pollResp.status).toBe(200);
+
+    const readyResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/readyz", {
+        method: "GET",
+        headers: { "cf-connecting-ip": "198.51.100.7" },
+      }),
+      env,
+      ctx,
+    );
+    expect(readyResp.status).toBe(200);
+  });
+
+  it("enforces 30/60s global cap in SQLite GlobalGateDO", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ schema: "actguard.v1", status: "completed" }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    // Spread 30 requests across 6 distinct IPs (5 per IP < 6/IP limit)
+    for (let i = 0; i < 30; i++) {
+      const ip = `203.0.113.${10 + Math.floor(i / 5)}`;
+      const resp = await worker.fetch(
+        makeChaosRequest(
+          JSON.stringify({
+            preset_id: "preset-http-500-burst",
+            idempotency_key: `idem-global-${String(i).padStart(4, "0")}`,
+          }),
+          { "cf-connecting-ip": ip },
+        ),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(200);
+    }
+
+    // 31st request from a brand new IP must trip GlobalGateDO 30/60s cap
+    const capped = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-global-0031",
+        }),
+        { "cf-connecting-ip": "203.0.113.250" },
+      ),
+      env,
+      ctx,
+    );
+    expect(capped.status).toBe(429);
+    expect(capped.headers.get("retry-after")).toBe("60");
+    const cappedJson = (await capped.json()) as {
+      error_code: string;
+      limit: number;
+      window_s: number;
+    };
+    expect(cappedJson.error_code).toBe("GLOBAL_RATE_CAP");
+    expect(cappedJson.limit).toBe(30);
+    expect(cappedJson.window_s).toBe(60);
+  });
+
+  it("uses single-flight wake latch on cold start, returns 202 edge_wake, and intercepts run polls", async () => {
+    let upstreamReady = false;
+    let readyzCount = 0;
+    let deployHookCount = 0;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u === "https://api.render.com/deploy/srv-demo?key=test") {
+        deployHookCount += 1;
+        return new Response("ok", { status: 200 });
+      }
+      if (u.endsWith("/readyz")) {
+        readyzCount += 1;
+        if (!upstreamReady) {
+          return new Response(JSON.stringify({ ready: false }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      if (u.endsWith("/v1/chaos/run")) {
+        return new Response(
+          JSON.stringify({
+            status: "warming_up",
+            phase: "engine_warmup",
+            retry_after_ms: 3000,
+            attempt: 1,
+            trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+            idempotency_key: "idem-wake-0001",
+          }),
+          {
+            status: 202,
+            headers: {
+              "content-type": "application/json",
+              "retry-after": "3",
+            },
+          },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { env, doCtx } = createTestEdgeEnv({
+      RENDER_DEPLOY_HOOK_URL: "https://api.render.com/deploy/srv-demo?key=test",
+    });
+    const ctx = new MockExecutionContext();
+
+    // 5 concurrent cold-start requests -> only 1 wake probe & 1 deploy hook!
+    const responses = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) =>
+        worker.fetch(
+          makeChaosRequest(
+            JSON.stringify({
+              preset_id: "preset-cold-start-202",
+              idempotency_key: `idem-wake-000${n}`,
+            }),
+            { "cf-connecting-ip": `198.51.100.${n}` },
+          ),
+          env,
+          ctx,
+        ),
+      ),
+    );
+    await doCtx.flush();
+
+    expect(readyzCount).toBe(1);
+    expect(deployHookCount).toBe(1);
+    for (const r of responses) {
+      expect(r.status).toBe(202);
+      expect(r.headers.get("retry-after")).toBe("3");
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      const body = (await r.json()) as {
+        status: string;
+        phase: string;
+        retry_after_ms: number;
+      };
+      expect(body.status).toBe("warming_up");
+      expect(body.phase).toBe("edge_wake");
+      expect(body.retry_after_ms).toBe(3000);
+    }
+
+    // While wake_state === "waking", polling GET /api/chaos/runs/{key} must return 202 (never 404)
+    const interceptedPoll = await worker.fetch(
+      new Request("https://actguard.example.com/api/chaos/runs/idem-wake-0001", {
+        method: "GET",
+      }),
+      env,
+      ctx,
+    );
+    expect(interceptedPoll.status).toBe(202);
+    const pollBody = (await interceptedPoll.json()) as { phase: string; idempotency_key: string };
+    expect(pollBody.phase).toBe("edge_wake");
+    expect(pollBody.idempotency_key).toBe("idem-wake-0001");
+
+    // Upstream becomes ready -> /api/readyz returns 200 and clears edge_wake latch
+    upstreamReady = true;
+    const readyResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/readyz", { method: "GET" }),
+      env,
+      ctx,
+    );
+    expect(readyResp.status).toBe(200);
+    expect(await readyResp.json()).toEqual({ ready: true, wake_state: "ready" });
+
+    // Next POST passes through to upstream (which may still return 202 engine_warmup)
+    const engineWarmupResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-cold-start-202",
+          idempotency_key: "idem-wake-0001",
+        }),
+        { "cf-connecting-ip": "198.51.100.99" },
+      ),
+      env,
+      ctx,
+    );
+    expect(engineWarmupResp.status).toBe(202);
+    const engineBody = (await engineWarmupResp.json()) as { phase: string };
+    expect(engineBody.phase).toBe("engine_warmup");
+  });
+
+  it("rejects non-JSON Content-Type with 415 and enforces 16 KB body cap before JSON.parse", async () => {
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    const wrongType = await worker.fetch(
+      makeChaosRequest("preset_id=preset-http-500-burst", {
+        "content-type": "text/plain",
+      }),
+      env,
+      ctx,
+    );
+    expect(wrongType.status).toBe(415);
+
+    // Oversized Content-Length header rejected immediately
+    const bigHeaderReq = makeChaosRequest(
+      JSON.stringify({ preset_id: "preset-http-500-burst", idempotency_key: "idem-12345678" }),
+      { "content-length": String(MAX_BODY_BYTES + 1) },
+    );
+    const tooBigByHeader = await worker.fetch(bigHeaderReq, env, ctx);
+    expect(tooBigByHeader.status).toBe(413);
+
+    // Streaming malformed body > 16 KB without Content-Length rejected as 413 (not 400 JSON parse error)
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(9000).fill(120)); // invalid JSON bytes
+        controller.enqueue(new Uint8Array(8000).fill(120));
+        controller.close();
+      },
+    });
+    const streamReq = makeChaosRequest(stream, {
+      "cf-connecting-ip": "203.0.113.44",
+    });
+    const tooBigByStream = await worker.fetch(streamReq, env, ctx);
+    expect(tooBigByStream.status).toBe(413);
+
+    // Exact 16,384-byte valid JSON payload is accepted (boundary check)
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+    const basePayload = '{"preset_id":"preset-http-500-burst","idempotency_key":"idem-exact-16kb"}';
+    const padSpaces = " ".repeat(MAX_BODY_BYTES - basePayload.length);
+    const exact16Kb = `${basePayload}${padSpaces}`;
+    expect(new TextEncoder().encode(exact16Kb).byteLength).toBe(MAX_BODY_BYTES);
+    const exactResp = await worker.fetch(
+      makeChaosRequest(exact16Kb, { "cf-connecting-ip": "203.0.113.45" }),
+      env,
+      ctx,
+    );
+    expect(exactResp.status).toBe(200);
+  });
+
+  it("supports direct NEON_HTTP_URL read queries for /api/spans and /api/ledger", async () => {
+    const neonQueries: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u === "https://neon.internal/sql") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { query: string };
+        neonQueries.push(parsed.query);
+        if (parsed.query.includes("COUNT(*)")) {
+          return new Response(JSON.stringify({ rows: [{ total: 1 }] }), { status: 200 });
+        }
+        if (parsed.query.includes("otel_spans")) {
+          return new Response(
+            JSON.stringify({
+              rows: [
+                {
+                  ring_id: 1,
+                  trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+                  span_id: "00f067aa0ba902b7",
+                  parent_span_id: null,
+                  service_name: "chaos-engine",
+                  span_name: "engine.chaos.run",
+                  kind: "SERVER",
+                  status_code: "OK",
+                  start_time_ns: 1700000000000000000,
+                  duration_ns: 4200000,
+                  attributes: {},
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            rows: [
+              {
+                seq: 1,
+                run_id: "run-001",
+                preset_id: "preset-http-500-burst",
+                idempotency_key: "idem-neon-001",
+                trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+                verdict: "PASS",
+                prev_hash: "sha256:" + "0".repeat(64),
+                event_hash: "sha256:" + "a".repeat(64),
+                created_at: "2026-12-16T23:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv({ NEON_HTTP_URL: "https://neon.internal/sql" });
+    const ctx = new MockExecutionContext();
+
+    const spansResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/spans?trace_id=4bf92f3577b34da6a3ce929d0e0e4736"),
+      env,
+      ctx,
+    );
+    expect(spansResp.status).toBe(200);
+    expect(spansResp.headers.get("cache-control")).toBe(
+      "public, max-age=15, stale-while-revalidate=60",
+    );
+    const spansJson = (await spansResp.json()) as {
+      schema: string;
+      total_in_ring: number;
+      ring_max: number;
+      spans: unknown[];
+    };
+    expect(spansJson.schema).toBe("actguard.v1");
+    expect(spansJson.total_in_ring).toBe(1);
+    expect(spansJson.ring_max).toBe(5000);
+    expect(spansJson.spans).toHaveLength(1);
+
+    const ledgerResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger?limit=10"),
+      env,
+      ctx,
+    );
+    expect(ledgerResp.status).toBe(200);
+    const ledgerJson = (await ledgerResp.json()) as {
+      schema: string;
+      total_events: number;
+      chain_intact: boolean;
+      events: unknown[];
+    };
+    expect(ledgerJson.schema).toBe("veriledger.v1");
+    expect(ledgerJson.total_events).toBe(1);
+    expect(ledgerJson.chain_intact).toBe(true);
+    expect(neonQueries.length).toBe(3);
+  });
+
+  it("enforces Sec-Fetch-Site / Origin check and injects X-Origin-Secret + traceparent upstream", async () => {
+    const capturedHeaders: Record<string, string>[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      const h = new Headers(init?.headers);
+      const record: Record<string, string> = {};
+      h.forEach((v, k) => {
+        record[k] = v;
+      });
+      capturedHeaders.push(record);
+      return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+        status: 200,
+      });
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv({ ORIGIN_SECRET: "super-secret-edge-token" });
+    const ctx = new MockExecutionContext();
+
+    // cross-site rejected with 403
+    const crossSite = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-origin-1",
+        }),
+        { "sec-fetch-site": "cross-site" },
+      ),
+      env,
+      ctx,
+    );
+    expect(crossSite.status).toBe(403);
+
+    // Mismatched Origin without Sec-Fetch-Site rejected with 403
+    const reqBadOrigin = new Request("https://actguard.example.com/api/chaos/run", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.attacker.example",
+      },
+      body: JSON.stringify({
+        preset_id: "preset-http-500-burst",
+        idempotency_key: "idem-origin-2",
+      }),
+    });
+    const badOriginResp = await worker.fetch(reqBadOrigin, env, ctx);
+    expect(badOriginResp.status).toBe(403);
+
+    // Missing Sec-Fetch-Site and missing Origin rejected with 403
+    const reqNoOrigin = new Request("https://actguard.example.com/api/chaos/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        preset_id: "preset-http-500-burst",
+        idempotency_key: "idem-origin-missing",
+      }),
+    });
+    expect((await worker.fetch(reqNoOrigin, env, ctx)).status).toBe(403);
+
+    // Sec-Fetch-Site: none allowed + ConnectRPC RunScenario unknown preset rejected with 400
+    const badConnectResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-bad-connect",
+          idempotency_key: "idem-connect-bad",
+        }),
+        { "sec-fetch-site": "none", "cf-connecting-ip": "203.0.113.78" },
+        "https://actguard.example.com/actguard.v1.ChaosService/RunScenario",
+      ),
+      env,
+      ctx,
+    );
+    expect(badConnectResp.status).toBe(400);
+
+    // Matching Origin without Sec-Fetch-Site succeeds + generates valid traceparent + injects X-Origin-Secret
+    const reqGoodOrigin = new Request("https://actguard.example.com/api/chaos/run", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://actguard.example.com",
+        "cf-connecting-ip": "203.0.113.77",
+      },
+      body: JSON.stringify({
+        preset_id: "preset-http-500-burst",
+        idempotency_key: "idem-origin-3",
+      }),
+    });
+    const goodResp = await worker.fetch(reqGoodOrigin, env, ctx);
+    expect(goodResp.status).toBe(200);
+    const echoedTraceparent = goodResp.headers.get("traceparent");
+    expect(parseTraceparent(echoedTraceparent)).not.toBeNull();
+    expect(capturedHeaders.length).toBe(1);
+    expect(capturedHeaders[0]?.["x-origin-secret"]).toBe("super-secret-edge-token");
+    expect(capturedHeaders[0]?.["traceparent"]).toBe(echoedTraceparent);
+  });
+
+  it("redacts sensitive headers in OTel spans and edge span logs", () => {
+    const rawHeaders = new Headers({
+      Authorization: "Bearer super-secret-jwt",
+      Cookie: "session=abc123",
+      "Set-Cookie": "sid=xyz; HttpOnly",
+      "X-Origin-Secret": "origin-token-999",
+      "Stripe-Signature": "t=1700000000,v1=deadbeef",
+      "X-API-Key": "ak_live_12345",
+      "Content-Type": "application/json",
+      "X-Request-Id": "req-42",
+    });
+
+    const redacted = redactHeaders(rawHeaders);
+    expect(redacted["authorization"]).toBe("[REDACTED]");
+    expect(redacted["cookie"]).toBe("[REDACTED]");
+    expect(redacted["set-cookie"]).toBe("[REDACTED]");
+    expect(redacted["x-origin-secret"]).toBe("[REDACTED]");
+    expect(redacted["stripe-signature"]).toBe("[REDACTED]");
+    expect(redacted["x-api-key"]).toBe("[REDACTED]");
+    expect(redacted["content-type"]).toBe("application/json");
+    expect(redacted["x-request-id"]).toBe("req-42");
+
+    const span = buildEdgeSpan(
+      "edge.ingress",
+      "4bf92f3577b34da6a3ce929d0e0e4736",
+      "00f067aa0ba902b7",
+      "POST",
+      "/api/chaos/run",
+      200,
+      rawHeaders,
+      1_700_000_000_000,
+    );
+    const serialized = JSON.stringify(span);
+    expect(serialized).not.toContain("super-secret-jwt");
+    expect(serialized).not.toContain("session=abc123");
+    expect(serialized).not.toContain("origin-token-999");
+    expect(serialized).not.toContain("deadbeef");
+    expect(serialized).not.toContain("ak_live_12345");
+    expect(span.attributes["http.request.headers"]["authorization"]).toBe("[REDACTED]");
+  });
+
+  it("enforces whsec_test_* only guard and HMAC-SHA256 signature on /api/webhooks/stripe-test", async () => {
+    const upstreamUrls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      upstreamUrls.push(u);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({ schema: "actguard.v1", status: "completed", idempotent_replay: false }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const ctx = new MockExecutionContext();
+    const payload = JSON.stringify({
+      id: "evt_test_001",
+      type: "payment_intent.succeeded",
+      idempotency_key: "idem-stripe-001",
+    });
+
+    // Rejects live whsec_ secret configuration with 500
+    const { env: liveSecretEnv } = createTestEdgeEnv({
+      STRIPE_TEST_WEBHOOK_SECRET: "whsec_live_must_never_be_used",
+    });
+    const liveConfigResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/webhooks/stripe-test", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "cross-site", // webhooks are exempt from Sec-Fetch-Site
+          "stripe-signature": "t=1700000000,v1=" + "a".repeat(64),
+        },
+        body: payload,
+      }),
+      liveSecretEnv,
+      ctx,
+    );
+    expect(liveConfigResp.status).toBe(500);
+
+    // Rejects invalid HMAC signature with 401
+    const { env } = createTestEdgeEnv({
+      STRIPE_TEST_WEBHOOK_SECRET: "whsec_test_demo_001",
+    });
+    const badSigResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/webhooks/stripe-test", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "stripe-signature": "t=1700000000,v1=" + "b".repeat(64),
+        },
+        body: payload,
+      }),
+      env,
+      ctx,
+    );
+    expect(badSigResp.status).toBe(401);
+
+    // Accepts valid whsec_test_* HMAC signature even cross-site
+    const validSig = await computeStripeTestSignatureHeader(
+      payload,
+      "whsec_test_demo_001",
+      1700000000,
+    );
+    const validResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/webhooks/stripe-test", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "sec-fetch-site": "cross-site",
+          "stripe-signature": validSig,
+        },
+        body: payload,
+      }),
+      env,
+      ctx,
+    );
+    expect(validResp.status).toBe(200);
+    expect(upstreamUrls.some((u) => u.endsWith("/v1/webhooks/stripe-test"))).toBe(true);
+  });
+
+  it("caches Neon /api/spans & /api/ledger reads with 15s TTL / 60s SWR and rewrites routes", async () => {
+    let upstreamHits = 0;
+    const calledUrls: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      calledUrls.push(u);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      if (u.endsWith("/healthz")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (u.includes("/v1/spans")) {
+        upstreamHits += 1;
+        return new Response(
+          JSON.stringify({
+            schema: "actguard.v1",
+            total_in_ring: 1,
+            ring_max: 5000,
+            spans: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.includes("/v1/ledger/verify")) {
+        return new Response(
+          JSON.stringify({ schema: "veriledger.v1", total_events: 0, chain_intact: true }),
+          { status: 200 },
+        );
+      }
+      if (u.includes("/v1/ledger")) {
+        return new Response(
+          JSON.stringify({
+            schema: "veriledger.v1",
+            total_events: 0,
+            chain_intact: true,
+            head_hash: "sha256:" + "0".repeat(64),
+            events: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.endsWith("/actguard.v1.ChaosService/RunScenario")) {
+        return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+          status: 200,
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    const spans1 = await worker.fetch(
+      new Request("https://actguard.example.com/api/spans?limit=50"),
+      env,
+      ctx,
+    );
+    await ctx.flush();
+    expect(spans1.status).toBe(200);
+    expect(spans1.headers.get("cache-control")).toBe(
+      "public, max-age=15, stale-while-revalidate=60",
+    );
+
+    const spans2 = await worker.fetch(
+      new Request("https://actguard.example.com/api/spans?limit=50"),
+      env,
+      ctx,
+    );
+    expect(spans2.status).toBe(200);
+    expect(upstreamHits).toBe(1); // served from caches.default on 2nd request
+
+    const ledgerResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger?limit=25"),
+      env,
+      ctx,
+    );
+    expect(ledgerResp.status).toBe(200);
+    expect(ledgerResp.headers.get("cache-control")).toBe(
+      "public, max-age=15, stale-while-revalidate=60",
+    );
+
+    const verifyResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger/verify"),
+      env,
+      ctx,
+    );
+    expect(verifyResp.status).toBe(200);
+
+    const healthResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/healthz"),
+      env,
+      ctx,
+    );
+    expect(healthResp.status).toBe(200);
+
+    const connectResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-timeout-circuit",
+          idempotency_key: "idem-connect-001",
+        }),
+        {},
+        "https://actguard.example.com/actguard.v1.ChaosService/RunScenario",
+      ),
+      env,
+      ctx,
+    );
+    expect(connectResp.status).toBe(200);
+
+    const assetResp = await worker.fetch(
+      new Request("https://actguard.example.com/"),
+      env,
+      ctx,
+    );
+    expect(assetResp.status).toBe(200);
+    expect(await assetResp.text()).toContain("static asset");
+
+    expect(calledUrls.some((u) => u.endsWith("/healthz"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/v1/ledger?limit=25"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/v1/ledger/verify"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/actguard.v1.ChaosService/RunScenario"))).toBe(
+      true,
+    );
+  });
+});
