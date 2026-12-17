@@ -47,8 +47,8 @@
       "category": "helm",
       "source_path": "charts/actguard/templates/networkpolicy.yaml",
       "public_path": "/manifests/charts/actguard/templates/networkpolicy.yaml",
-      "bytes": 3857,
-      "sha256": "1dcff67cfa6398b4501729e7f0494ef903552f598280a668de8231b48c46f297"
+      "bytes": 3977,
+      "sha256": "fa4e84d9fd8e07aa912fea9b9581ab971b614eed05a04ec980d1123a591dd050"
     },
     {
       "id": "charts__actguard__templates__otel-collector.yaml",
@@ -87,16 +87,16 @@
       "category": "helm",
       "source_path": "charts/actguard/values-kind.yaml",
       "public_path": "/manifests/charts/actguard/values-kind.yaml",
-      "bytes": 828,
-      "sha256": "eefb9fc2b0a5cc76c4f8668f8fb62527ce78dfbd51c50ca37ca3abeea3002a40"
+      "bytes": 1002,
+      "sha256": "4ddef56e61d0f3a25a2fa7a7bdfd6ba6c9086263c979b31f642cd900a914bbc6"
     },
     {
       "id": "charts__actguard__values.yaml",
       "category": "helm",
       "source_path": "charts/actguard/values.yaml",
       "public_path": "/manifests/charts/actguard/values.yaml",
-      "bytes": 2114,
-      "sha256": "d607b1d18ef5536c3847dc3ba5673f9e8d2ac66239a45f493892f850f6776afb"
+      "bytes": 2133,
+      "sha256": "11fb63c487d4f036b2d1d76fd7f9419cd1c383632161586d4a7142cfb10a7b4a"
     },
     {
       "id": "infra__gcp__.checkov.yaml",
