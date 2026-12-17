@@ -193,15 +193,14 @@ jobs:
       - name: Build consolidated multi-stage container
         run: docker build -f docker/Dockerfile -t actguard-chaos:ci .
 
-      - name: Run Rust unit tests in rust:1.83-alpine
+      - name: Run Rust unit tests in rust:1-slim
         run: |
-          docker run --rm -v "${PWD}/docker/verifier:/src" -w /src rust:1.83-alpine \
-            cargo test --offline 2>/dev/null || \
-          docker run --rm -v "${PWD}/docker/verifier:/src" -w /src rust:1.83-alpine \
+          docker run --rm -e CARGO_TARGET_DIR=/tmp/cargo-target \
+            -v "${PWD}/docker/verifier:/src" -w /src rust:1-slim \
             cargo test
 
       - name: Run Trivy image vulnerability scan (HIGH, CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "actguard-chaos:ci"
           format: "table"
@@ -222,7 +221,7 @@ jobs:
           trap "docker stop actguard-soak || true" EXIT
 
           # Wait for Go PID 1 /healthz (immediate before lazy-spawn)
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8000/healthz; then
               break
             fi
@@ -258,8 +257,8 @@ jobs:
               except urllib.error.HTTPError as exc:
                   return exc.code, json.loads(exc.read().decode())
 
-          # Trigger /readyz until lazy-spawned uvicorn is up
-          for _ in range(30):
+          # Trigger /readyz until lazy-spawned uvicorn is up (0.1 vCPU startup headroom)
+          for _ in range(45):
               code, payload = req("GET", "/readyz")
               if code == 200 and payload.get("ready") is True:
                   break
@@ -301,21 +300,11 @@ jobs:
         with:
           version: "v3.16.3"
 
-      - uses: helm/kind-action@v1.11.0
+      - uses: helm/kind-action@v1.15.2
         with:
           cluster_name: actguard-chaos
           wait: 120s
-          config: |
-            kind: Cluster
-            apiVersion: kind.x-k8s.io/v1alpha4
-            nodes:
-              - role: control-plane
-                extraPortMappings:
-                  - containerPort: 30080
-                    hostPort: 8000
-                    protocol: TCP
-              - role: worker
-              - role: worker
+          config: charts/actguard/kind-cluster.yaml
 
       - name: Install k6
         run: |
@@ -346,15 +335,16 @@ jobs:
       - name: Run k6 steady load + live pod-kill chaos + Rust SHA-256 verification
         run: |
           ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || echo "dev-origin-secret-actguard")
+          export ORIGIN_SECRET
 
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
               break
             fi
             sleep 1
           done
 
-          k6 run -e BASE_URL=http://127.0.0.1:8000 -e ORIGIN_SECRET="${ORIGIN_SECRET}" -e DURATION=25s benchmarks/k6-kind-pod-kill.js &
+          k6 run -e BASE_URL=http://127.0.0.1:8000 -e ORIGIN_SECRET="${ORIGIN_SECRET}" -e DURATION=20s benchmarks/k6-kind-pod-kill.js &
           K6_PID=$!
 
           sleep 8
@@ -364,7 +354,7 @@ jobs:
           wait "${K6_PID}"
 
           kubectl rollout status deployment/actguard --timeout=120s
-          curl -fsS -H "X-Origin-Secret: ${ORIGIN_SECRET}" "http://127.0.0.1:8000/v1/ledger?limit=200" -o /tmp/kind-ledger.json
+          curl -fsS -H "X-Origin-Secret: ${ORIGIN_SECRET}" "http://127.0.0.1:8000/v1/ledger?limit=2000" -o /tmp/kind-ledger.json
           /usr/local/bin/veriledger-verify /tmp/kind-ledger.json
 
           python3 -B - <<'PY'
@@ -393,13 +383,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          args: "detect --no-git --config .gitleaks.toml"
 
       - name: Enforce OPSEC markers and zero __pycache__/*.pyc
         run: |

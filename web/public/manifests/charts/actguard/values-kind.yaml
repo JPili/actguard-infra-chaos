@@ -20,7 +20,7 @@ probes:
     port: 8000
     initialDelaySeconds: 2
     periodSeconds: 2
-    timeoutSeconds: 2
+    timeoutSeconds: 3
     failureThreshold: 3
 
 resources:

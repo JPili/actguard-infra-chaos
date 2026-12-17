@@ -4,10 +4,17 @@ title = "actguard-infra-chaos gitleaks configuration"
 useDefault = true
 
 [[allowlists]]
-description = "Allow documented synthetic Stripe test-mode webhook fixtures (whsec_test_*) and canonical zero-hash / W3C traceparent example IDs"
+description = "Allow documented synthetic test-mode webhook fixtures, negative live-prefix rejection test strings, and canonical zero-hash / W3C traceparent example IDs"
 regexTarget = "match"
 regexes = [
   '''whsec_test_[A-Za-z0-9_]{4,64}''',
+  '''whsec_live_(must_never_be_used|forbidden)''',
+  '''sk_test_redacted_probe''',
+  '''actguard-kind-test-only''',
+  '''dev-origin-secret-actguard''',
+  '''ci-soak-secret''',
+  '''bench-local-origin-secret''',
+  '''super-secret-edge-token''',
   '''sha256:0{64}''',
   '''00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01''',
   '''4bf92f3577b34da6a3ce929d0e0e4736''',

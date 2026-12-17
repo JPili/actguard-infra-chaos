@@ -205,6 +205,10 @@ func (s *supervisor) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.checkUpstreamReady() {
+		if r.URL.Path == "/readyz" {
+			writeNotReady503(w, r)
+			return
+		}
 		idemKey := extractIdempotencyKey(r)
 		writeWarmup202(w, r, idemKey)
 		return
@@ -243,6 +247,20 @@ func extractOrGenerateTraceID(tp string) string {
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
+}
+
+func writeNotReady503(w http.ResponseWriter, r *http.Request) {
+	traceID := extractOrGenerateTraceID(r.Header.Get("traceparent"))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", "3")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ready":    false,
+		"status":   "warming_up",
+		"service":  "supervisor",
+		"trace_id": traceID,
+	})
 }
 
 func writeWarmup202(w http.ResponseWriter, r *http.Request, idemKey string) {

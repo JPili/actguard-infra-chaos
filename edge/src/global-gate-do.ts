@@ -167,7 +167,7 @@ export class GlobalGateDO implements DurableObject {
           headers,
         });
 
-        if (resp.ok) {
+        if (resp.status === 200) {
           this.setWakeRow("ready", 0);
           this.wakeAttempt = 0;
           this.deployHookTriggered = false;

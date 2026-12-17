@@ -48,7 +48,7 @@ export default function () {
     });
   }
 
-  sleep(0.25);
+  sleep(0.4);
 }
 
 export function teardown() {

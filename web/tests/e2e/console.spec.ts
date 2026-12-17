@@ -109,7 +109,7 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
 
     // 4. Switch Artifact Explorer tabs and assert real synced M4 manifest contents (zero M3 stubs)
     await expect(page.getByTestId("artifact-explorer")).toContainText(
-      "32 synced manifests",
+      "33 synced manifests",
     );
     await expect(page.getByTestId("artifact-explorer")).toContainText(
       'appVersion: "0.1.0"',

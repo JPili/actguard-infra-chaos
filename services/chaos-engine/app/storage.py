@@ -117,6 +117,12 @@ def _find_schema_sql() -> str:
         candidate = parent / "contracts" / "otel_spans.sql"
         if candidate.is_file():
             return candidate.read_text(encoding="utf-8")
+    for fallback in (
+        Path("/app/contracts/otel_spans.sql"),
+        Path.cwd() / "contracts" / "otel_spans.sql",
+    ):
+        if fallback.is_file():
+            return fallback.read_text(encoding="utf-8")
     raise FileNotFoundError("Could not locate contracts/otel_spans.sql")
 
 
@@ -639,12 +645,25 @@ class PostgresStorage(ChaosStorage):
 
     async def init(self) -> None:
         ddl = _find_schema_sql()
-        async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
-            conn.transaction(),
-        ):
-            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('actguard_schema_init'))")
-            await conn.execute(ddl)
+        last_err: Exception | None = None
+        for attempt in range(20):
+            try:
+                async with (
+                    await psycopg.AsyncConnection.connect(self._database_url) as conn,
+                    conn.transaction(),
+                ):
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext('actguard_schema_init'))"
+                    )
+                    await conn.execute(ddl)
+                return
+            except psycopg.OperationalError as exc:
+                last_err = exc
+                if attempt == 19:
+                    break
+                await asyncio.sleep(0.5)
+        if last_err is not None:
+            raise last_err
 
     async def close(self) -> None:
         return None

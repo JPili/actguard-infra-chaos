@@ -297,7 +297,6 @@ resource "aws_security_group" "msk" {
 
 resource "aws_msk_cluster" "events" {
   #checkov:skip=CKV_AWS_81:Uses AWS-managed MSK encryption at rest without paid customer-managed KMS key
-  #checkov:skip=CKV_AWS_112:Broker CloudWatch log delivery omitted to avoid idle log ingestion charges
   cluster_name           = "actguard-msk"
   kafka_version          = "3.7.x"
   number_of_broker_nodes = 2
@@ -306,6 +305,12 @@ resource "aws_msk_cluster" "events" {
     instance_type   = "kafka.t3.small"
     client_subnets  = aws_subnet.private[*].id
     security_groups = [aws_security_group.msk.id]
+
+    connectivity_info {
+      public_access {
+        type = "DISABLED"
+      }
+    }
 
     storage_info {
       ebs_storage_info {
@@ -318,6 +323,15 @@ resource "aws_msk_cluster" "events" {
     encryption_in_transit {
       client_broker = "TLS"
       in_cluster    = true
+    }
+  }
+
+  logging_info {
+    broker_logs {
+      cloudwatch_logs {
+        enabled   = true
+        log_group = aws_cloudwatch_log_group.chaos_engine.name
+      }
     }
   }
 

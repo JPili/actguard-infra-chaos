@@ -1,6 +1,6 @@
 {
   "schema": "actguard.manifests.v1",
-  "total": 32,
+  "total": 33,
   "manifests": [
     {
       "id": "charts__actguard__Chart.yaml",
@@ -9,6 +9,14 @@
       "public_path": "/manifests/charts/actguard/Chart.yaml",
       "bytes": 307,
       "sha256": "b90a9756461a6204ab7aacc61e1fd0e34c546a9b6f1c0180556fe8379aa6fc69"
+    },
+    {
+      "id": "charts__actguard__kind-cluster.yaml",
+      "category": "helm",
+      "source_path": "charts/actguard/kind-cluster.yaml",
+      "public_path": "/manifests/charts/actguard/kind-cluster.yaml",
+      "bytes": 211,
+      "sha256": "f1c510f554b8c03c01d61142d434f7a00f0752d137d7b17425ab74816d2fb6fb"
     },
     {
       "id": "charts__actguard__templates___helpers.tpl",
@@ -80,7 +88,7 @@
       "source_path": "charts/actguard/values-kind.yaml",
       "public_path": "/manifests/charts/actguard/values-kind.yaml",
       "bytes": 828,
-      "sha256": "d863fa90b4e47f873cfa97e58a9d8546ebf0e533f3d6239d1d90cce792bc178e"
+      "sha256": "eefb9fc2b0a5cc76c4f8668f8fb62527ce78dfbd51c50ca37ca3abeea3002a40"
     },
     {
       "id": "charts__actguard__values.yaml",
@@ -167,8 +175,8 @@
       "category": "aws",
       "source_path": "infra/aws/main.tf",
       "public_path": "/manifests/infra/aws/main.tf",
-      "bytes": 14241,
-      "sha256": "0926325d845c2f227bf70a9b85665e05e9a178666b3586d5037a0fc4a218d020"
+      "bytes": 14391,
+      "sha256": "55d3a6a345ddb7fdc4fed43f1b48f098c75a2880c7a203a90b49de1a9422b1c7"
     },
     {
       "id": "infra__aws__outputs.tf",
@@ -183,8 +191,8 @@
       "category": "aws",
       "source_path": "infra/aws/tests/infra_aws.tftest.hcl",
       "public_path": "/manifests/infra/aws/tests/infra_aws.tftest.hcl",
-      "bytes": 2321,
-      "sha256": "308b048033a47313bd46a0d558ee6f8194a860248225ce15abb9fad9fb2e9f0d"
+      "bytes": 2809,
+      "sha256": "fca08c18e532818f96850949a90c462fbfcd9a7d87757c0eb65c596fa8f4eece"
     },
     {
       "id": "infra__aws__variables.tf",
@@ -192,7 +200,7 @@
       "source_path": "infra/aws/variables.tf",
       "public_path": "/manifests/infra/aws/variables.tf",
       "bytes": 1909,
-      "sha256": "a88abef7b9437089547e12f8826a89d6dfcf2a5e0c3f6ffc96b653163c7f2e00"
+      "sha256": "b2f515b04303e8c59207113c9405a8ca32601f1da31564506a2ccf1145b5b875"
     },
     {
       "id": "infra__aws__versions.tf",
@@ -207,8 +215,8 @@
       "category": "docker",
       "source_path": "docker/Dockerfile",
       "public_path": "/manifests/docker/Dockerfile",
-      "bytes": 1591,
-      "sha256": "8d66c19e5f9a5335fdea76e022b3b35c09c6cd3a715ff2cc1261814b6b5b9778"
+      "bytes": 1876,
+      "sha256": "1d08e75c9b2b92bbee0a6975098b288fdf5cab3252973fb90ca98619f620bea3"
     },
     {
       "id": "docker__docker-compose.yml",
@@ -232,15 +240,15 @@
       "source_path": "docker/supervisor/go.mod",
       "public_path": "/manifests/docker/supervisor/go.mod",
       "bytes": 72,
-      "sha256": "7d14dd2ded8141599c4f6286d1e6724100dbdeac9b7fc438624d96fcabada9cc"
+      "sha256": "cbb3b6db5aabd2a4fd3f8613f433d9d06608c426a130bd5e4d585dc937384de5"
     },
     {
       "id": "docker__supervisor__main.go",
       "category": "docker",
       "source_path": "docker/supervisor/main.go",
       "public_path": "/manifests/docker/supervisor/main.go",
-      "bytes": 8261,
-      "sha256": "d400406993a0279d88e6b5e8ba8313883f409d46a30a0f63276bf13abd8e9389"
+      "bytes": 8795,
+      "sha256": "ad9a5e99dfcb56459153572065ab0ba9031d61c3f03db3de806c6e61fcc966b6"
     },
     {
       "id": "docker__verifier__Cargo.toml",

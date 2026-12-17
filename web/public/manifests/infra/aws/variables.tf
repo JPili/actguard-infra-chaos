@@ -48,7 +48,7 @@ variable "db_instance_class" {
 variable "eks_kubernetes_version" {
   type        = string
   description = "Kubernetes control-plane version for EKS."
-  default     = "1.31"
+  default     = "1.33"
 }
 
 variable "eks_oidc_issuer_url" {

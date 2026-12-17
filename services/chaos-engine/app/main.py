@@ -435,7 +435,7 @@ def create_app(
     @fastapi_app.get("/v1/ledger")
     async def list_ledger(
         request: Request,
-        limit: int = Query(default=50, ge=1, le=200),
+        limit: int = Query(default=50, ge=1, le=2000),
     ) -> JSONResponse:
         result = await storage.list_ledger(limit=limit)
         return JSONResponse(

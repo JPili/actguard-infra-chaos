@@ -59,6 +59,10 @@ def test_helm_chart_security_and_resources() -> None:
     assert values_kind["testPostgres"]["enabled"] is True
     assert values_kind["hpa"]["enabled"] is False
 
+    kind_cfg = _load_yaml(chart_dir / "kind-cluster.yaml")
+    assert kind_cfg["kind"] == "Cluster"
+    assert len(kind_cfg["nodes"]) == 3
+
     templates_dir = chart_dir / "templates"
     required_templates = (
         "_helpers.tpl",
@@ -156,8 +160,9 @@ def test_aws_opentofu_security_and_mock_tests() -> None:
 def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     docker_dir = REPO_ROOT / "docker"
     dockerfile = (docker_dir / "Dockerfile").read_text(encoding="utf-8")
-    assert "golang:1.23-alpine" in dockerfile
-    assert "rust:1.83-alpine" in dockerfile
+    assert "golang:1.27-alpine" in dockerfile
+    assert "rust:1-slim" in dockerfile
+    assert "x86_64-unknown-linux-musl" in dockerfile
     assert "python:3.12-slim" in dockerfile
     assert "CGO_ENABLED=0" in dockerfile
     assert "/usr/local/bin/supervisor" in dockerfile
@@ -180,7 +185,7 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert "attributes/redact" in otel_cfg["processors"]
 
     go_mod = (docker_dir / "supervisor" / "go.mod").read_text(encoding="utf-8")
-    assert "go 1.23" in go_mod
+    assert "go 1.27" in go_mod
 
     main_go = (docker_dir / "supervisor" / "main.go").read_text(encoding="utf-8")
     assert 'defaultPort         = "8000"' in main_go
@@ -189,6 +194,7 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert '"--loop", "uvloop"' in main_go
     assert '"/healthz"' in main_go
     assert '"/readyz"' in main_go
+    assert "StatusServiceUnavailable" in main_go
     assert '"/v1/"' in main_go
     assert '"/actguard.v1.ChaosService/"' in main_go
     assert "warming_up" in main_go
