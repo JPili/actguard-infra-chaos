@@ -348,7 +348,8 @@ jobs:
 
       - name: Run k6 steady load + live pod-kill chaos + Rust SHA-256 verification
         run: |
-          ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || echo "dev-origin-secret-actguard")
+          ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || true)
+          ORIGIN_SECRET="${ORIGIN_SECRET:-dev-origin-secret-actguard}"
           export ORIGIN_SECRET
 
           WORKER_IP=$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
@@ -392,7 +393,7 @@ jobs:
           import os
 
           base_url = os.environ["BASE_URL"]
-          secret = os.environ.get("ORIGIN_SECRET", "dev-origin-secret-actguard")
+          secret = os.environ.get("ORIGIN_SECRET") or "dev-origin-secret-actguard"
           req = urllib.request.Request(
               f"{base_url}/v1/ledger/verify",
               headers={"X-Origin-Secret": secret},

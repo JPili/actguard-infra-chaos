@@ -17,7 +17,6 @@ http.setResponseCallback(http.expectedStatuses(200, 202));
 export const options = {
   vus: Number(__ENV.VUS || 3),
   duration: __ENV.DURATION || "30s",
-  gracefulStop: "5s",
   thresholds: {
     http_req_failed: ["rate<0.15"],
   },
