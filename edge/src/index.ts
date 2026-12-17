@@ -32,14 +32,14 @@ export interface EdgeEnv extends KafkaHeartbeatEnv {
 export interface EdgeSpanRecord {
   trace_id: string;
   span_id: string;
-  parent_span_id: string | null;
+  parent_span_id: string;
   service_name: "actguard-edge";
-  span_name: "edge.ingress" | "edge.gate.wake" | "edge.webhook.verify";
-  kind: "SERVER";
+  name: "edge.ingress" | "edge.gate.wake" | "edge.webhook.verify";
   status_code: "OK" | "ERROR";
-  start_time_ns: number;
-  duration_ns: number;
+  start_time_ns: string;
+  duration_ns: string;
   attributes: {
+    "span.kind": "SERVER";
     "http.method": string;
     "http.route": string;
     "http.status_code": number;
@@ -49,8 +49,44 @@ export interface EdgeSpanRecord {
 
 const READ_CACHE_CONTROL = "public, max-age=15, stale-while-revalidate=60";
 
+export function applySecurityHeaders(
+  response: Response,
+  isApiOrHealth: boolean,
+): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set(
+    "Strict-Transport-Security",
+    "max-age=63072000; includeSubDomains; preload",
+  );
+
+  if (isApiOrHealth) {
+    headers.set("Content-Security-Policy", "default-src 'none'");
+    if (!headers.has("cache-control")) {
+      headers.set("Cache-Control", "no-store");
+    }
+  } else {
+    const ct = headers.get("Content-Type") ?? "";
+    if (ct.includes("text/html") || !headers.has("Content-Security-Policy")) {
+      headers.set(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; connect-src 'self'",
+      );
+    }
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export function buildEdgeSpan(
-  spanName: EdgeSpanRecord["span_name"],
+  spanName: EdgeSpanRecord["name"],
   traceId: string,
   parentSpanId: string | null,
   method: string,
@@ -59,18 +95,19 @@ export function buildEdgeSpan(
   requestHeaders: Headers,
   startMs: number,
 ): EdgeSpanRecord {
-  const durationNs = Math.max(0, Math.round((Date.now() - startMs) * 1_000_000));
+  const startNs = BigInt(startMs) * 1_000_000n;
+  const durationNs = BigInt(Math.max(0, Math.round((Date.now() - startMs) * 1_000_000)));
   return {
     trace_id: traceId,
     span_id: generateSpanId(),
-    parent_span_id: parentSpanId,
+    parent_span_id: parentSpanId ?? "",
     service_name: "actguard-edge",
-    span_name: spanName,
-    kind: "SERVER",
+    name: spanName,
     status_code: statusCode >= 500 ? "ERROR" : "OK",
-    start_time_ns: startMs * 1_000_000,
-    duration_ns: durationNs,
+    start_time_ns: startNs.toString(),
+    duration_ns: durationNs.toString(),
     attributes: {
+      "span.kind": "SERVER",
       "http.method": method,
       "http.route": route,
       "http.status_code": statusCode,
@@ -132,10 +169,12 @@ function emitEdgeSpanIfConfigured(
                 {
                   traceId: span.trace_id,
                   spanId: span.span_id,
-                  parentSpanId: span.parent_span_id ?? undefined,
-                  name: span.span_name,
-                  startTimeUnixNano: String(span.start_time_ns),
-                  endTimeUnixNano: String(span.start_time_ns + span.duration_ns),
+                  parentSpanId: span.parent_span_id || undefined,
+                  name: span.name,
+                  startTimeUnixNano: span.start_time_ns,
+                  endTimeUnixNano: (
+                    BigInt(span.start_time_ns) + BigInt(span.duration_ns)
+                  ).toString(),
                   attributes: Object.entries(span.attributes).map(([key, value]) => ({
                     key,
                     value: {
@@ -244,12 +283,12 @@ async function handleCachedReadRoute(
         const rows = traceFilter
           ? await queryNeonHttp(
               neonUrl,
-              "SELECT ring_id, trace_id, span_id, parent_span_id, service_name, span_name, kind, status_code, start_time_ns, duration_ns, attributes FROM otel_spans WHERE trace_id = $1 ORDER BY start_time_ns ASC LIMIT $2",
+              "SELECT seq_id::text AS seq_id, trace_id, span_id, parent_span_id, service_name, name, status_code, start_time_ns::text AS start_time_ns, duration_ns::text AS duration_ns, attributes FROM otel_spans WHERE trace_id = $1 ORDER BY start_time_ns ASC, seq_id ASC LIMIT $2",
               [traceFilter, limit],
             )
           : await queryNeonHttp(
               neonUrl,
-              "SELECT ring_id, trace_id, span_id, parent_span_id, service_name, span_name, kind, status_code, start_time_ns, duration_ns, attributes FROM otel_spans ORDER BY ring_id DESC LIMIT $1",
+              "SELECT seq_id::text AS seq_id, trace_id, span_id, parent_span_id, service_name, name, status_code, start_time_ns::text AS start_time_ns, duration_ns::text AS duration_ns, attributes FROM otel_spans ORDER BY seq_id DESC LIMIT $1",
               [limit],
             );
         const countRows = await queryNeonHttp(
@@ -383,12 +422,11 @@ async function proxyUpstream(
   });
 }
 
-export default {
-  async fetch(
-    request: Request,
-    env: EdgeEnv,
-    ctx: ExecutionContext,
-  ): Promise<Response> {
+async function routeFetch(
+  request: Request,
+  env: EdgeEnv,
+  ctx: ExecutionContext,
+): Promise<{ response: Response; isApiOrHealth: boolean }> {
     const startMs = Date.now();
     const url = new URL(request.url);
     const pathname = url.pathname;
@@ -397,16 +435,21 @@ export default {
     // Static assets fallback for non-API & non-ConnectRPC traffic
     if (!pathname.startsWith("/api/") && !pathname.startsWith("/actguard.v1.ChaosService/")) {
       if (env.ASSETS) {
-        return env.ASSETS.fetch(request);
+        return { response: await env.ASSETS.fetch(request), isApiOrHealth: false };
       }
-      return jsonError(
-        404,
-        "NOT_FOUND",
-        "not_found",
-        `Route not found: ${pathname}`,
-        initialTrace.traceparent,
-      );
+      return {
+        response: jsonError(
+          404,
+          "NOT_FOUND",
+          "not_found",
+          `Route not found: ${pathname}`,
+          initialTrace.traceparent,
+        ),
+        isApiOrHealth: true,
+      };
     }
+
+    const apiResult = async (): Promise<Response> => {
 
     // 1. Health & Ready probes (exempt from rate limits)
     if (request.method === "GET" && pathname === "/api/healthz") {
@@ -721,6 +764,19 @@ export default {
       `Unsupported edge API route: ${request.method} ${pathname}`,
       initialTrace.traceparent,
     );
+    };
+
+    return { response: await apiResult(), isApiOrHealth: true };
+}
+
+export default {
+  async fetch(
+    request: Request,
+    env: EdgeEnv,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    const { response, isApiOrHealth } = await routeFetch(request, env, ctx);
+    return applySecurityHeaders(response, isApiOrHealth);
   },
 
   async scheduled(

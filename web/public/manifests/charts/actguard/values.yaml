@@ -32,11 +32,15 @@ securityContext:
 
 env:
   MALLOC_ARENA_MAX: "2"
+  GOMEMLIMIT: "140MiB"
+  GOGC: "50"
   PYTHONDONTWRITEBYTECODE: "1"
   RING_BUFFER_MAX: "5000"
   WARMUP_CYCLES: "0"
   OTEL_SERVICE_NAME: "chaos-engine"
   PORT: "8000"
+  INTERNAL_PORT: "8082"
+  VERILEDGER_GRPC_ADDR: "127.0.0.1:50051"
 
 probes:
   liveness:

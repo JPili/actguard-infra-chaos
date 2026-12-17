@@ -49,12 +49,25 @@ def test_contracts_json_valid_and_synced() -> None:
             a.name for a in loaded_p.expected_assertions
         ]
 
-    # Verify SQL DDL contains ring buffer trigger and tables
+    # Verify SQL DDL matches Repo 1 canonical otel_spans / outbox_events / chaos_runs schemas
     assert "CREATE TABLE IF NOT EXISTS otel_spans" in sql_text
-    assert "CREATE TABLE IF NOT EXISTS veriledger_events" in sql_text
+    assert "CREATE TABLE IF NOT EXISTS outbox_events" in sql_text
     assert "CREATE TABLE IF NOT EXISTS chaos_runs" in sql_text
-    assert "prune_otel_spans_ring_buffer" in sql_text
-    assert "OFFSET 4999" in sql_text
+    assert "CREATE TABLE IF NOT EXISTS chaos_engine_runs" in sql_text
+    assert "CREATE TABLE IF NOT EXISTS veriledger_events" in sql_text
+    assert "enforce_otel_spans_ring_buffer" in sql_text
+    assert "OFFSET 5000" in sql_text
+
+    # Verify frozen Repo 1 proto contracts are mirrored under contracts/proto/
+    actguard_proto = (contracts_dir / "proto" / "actguard" / "v1" / "actguard.proto").read_text(
+        encoding="utf-8"
+    )
+    veriledger_proto = (
+        contracts_dir / "proto" / "veriledger" / "v1" / "veriledger.proto"
+    ).read_text(encoding="utf-8")
+    assert "service ActGuardService" in actguard_proto
+    assert "service VeriLedgerService" in veriledger_proto
+    assert "rpc RecordJournalEntry" in veriledger_proto
 
 
 def test_pydantic_models_serialize_exact_contract_fields() -> None:
@@ -91,17 +104,16 @@ def test_pydantic_models_serialize_exact_contract_fields() -> None:
     )
 
     span = OtelSpan(
-        ring_id=1,
+        seq_id="1",
         trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
         span_id="00f067aa0ba902b7",
-        parent_span_id=None,
+        parent_span_id="",
+        name="engine.chaos.run",
         service_name="chaos-engine",
-        span_name="engine.chaos.run",
-        kind="SERVER",
         status_code="OK",
-        start_time_ns=1700000000000000000,
-        duration_ns=1000,
-        attributes={},
+        start_time_ns="1700000000000000000",
+        duration_ns="1000",
+        attributes={"span.kind": "SERVER"},
     )
     assert set(span.model_dump().keys()) == set(actguard_schema["$defs"]["OtelSpan"]["required"])
 

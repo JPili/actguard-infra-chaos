@@ -23,7 +23,7 @@ export interface ExpectedAssertionSpec {
 }
 
 export interface ExpectedSpanSpec {
-  span_name: string;
+  name: string;
   service_name: string;
   kind: SpanKind;
   status_code: SpanStatusCode;
@@ -95,16 +95,15 @@ export interface ChaosRunResponse {
 }
 
 export interface OtelSpan {
-  ring_id: number;
+  seq_id: string;
   trace_id: string;
   span_id: string;
-  parent_span_id: string | null;
+  parent_span_id: string;
   service_name: string;
-  span_name: string;
-  kind: SpanKind;
+  name: string;
   status_code: SpanStatusCode;
-  start_time_ns: number;
-  duration_ns: number;
+  start_time_ns: string;
+  duration_ns: string;
   attributes: Record<string, unknown>;
 }
 

@@ -43,6 +43,22 @@ async def test_health_and_origin_secret_guard() -> None:
             assert (await client.get("/healthz")).status_code == 200
             assert (await client.get("/readyz")).status_code == 200
 
+            fault_resp = await client.post(
+                "/chaos/fault",
+                json={
+                    "preset": "midflight_crash_reconcile",
+                    "fault_mode": "midflight_lease_stall",
+                    "delay_ms": 0,
+                },
+            )
+            assert fault_resp.status_code == 200
+            assert fault_resp.json() == {
+                "injected": True,
+                "preset": "midflight_crash_reconcile",
+                "fault_mode": "midflight_lease_stall",
+                "delay_ms": 0,
+            }
+
             missing = await client.post(
                 "/v1/chaos/run",
                 json={"preset_id": "preset-http-500-burst", "idempotency_key": "idem-auth-001"},

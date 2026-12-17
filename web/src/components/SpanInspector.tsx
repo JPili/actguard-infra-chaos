@@ -1,7 +1,13 @@
 "use client";
 
 import React from "react";
+import { ShieldAlert } from "lucide-react";
 import type { LedgerEvent, OtelSpan } from "@/lib/contracts";
+import {
+  formatDurationFromNs,
+  getSpanKind,
+  parseNsBigInt,
+} from "./TraceWaterfall";
 
 interface SpanInspectorProps {
   span: OtelSpan | null;
@@ -43,6 +49,8 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
   }
 
   const headers = extractRedactedHeaders(span.attributes);
+  const durNs = parseNsBigInt(span.duration_ns);
+  const spanKind = getSpanKind(span);
 
   return (
     <section
@@ -61,7 +69,9 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
             {span.status_code}
           </span>
         </div>
-        <span className="pane-submeta mono">{span.span_name}</span>
+        <span className="pane-submeta mono">
+          {span.name} · seq {span.seq_id}
+        </span>
       </div>
 
       <div className="inspector-body">
@@ -73,19 +83,19 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
           <div className="metric-cell">
             <div className="metric-label">Parent Span ID</div>
             <div className="metric-value mono">
-              {span.parent_span_id ?? "root (null)"}
+              {span.parent_span_id || "root"}
             </div>
           </div>
           <div className="metric-cell">
             <div className="metric-label">Service / Kind</div>
             <div className="metric-value mono">
-              {span.service_name} ({span.kind})
+              {span.service_name} ({spanKind})
             </div>
           </div>
           <div className="metric-cell">
-            <div className="metric-label">Duration (ns)</div>
-            <div className="metric-value mono">
-              {span.duration_ns.toLocaleString("en-US")} ns
+            <div className="metric-label">Duration</div>
+            <div className="metric-value mono" title={`${span.duration_ns} ns`}>
+              {formatDurationFromNs(durNs)} ({span.duration_ns} ns)
             </div>
           </div>
         </div>
@@ -109,7 +119,10 @@ export function SpanInspector({ span, linkedLedgerEvent }: SpanInspectorProps) {
                         <td className="mono">{key}</td>
                         <td className="mono">
                           {isRedacted ? (
-                            <span className="badge badge-warn">{val}</span>
+                            <span className="badge badge-warn">
+                              <ShieldAlert size={12} strokeWidth={2} aria-hidden="true" />
+                              {val}
+                            </span>
                           ) : (
                             val
                           )}

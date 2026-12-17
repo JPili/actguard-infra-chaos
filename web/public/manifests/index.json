@@ -31,8 +31,8 @@
       "category": "helm",
       "source_path": "charts/actguard/templates/deployment.yaml",
       "public_path": "/manifests/charts/actguard/templates/deployment.yaml",
-      "bytes": 3676,
-      "sha256": "fbfbc55b098c8a2bf1e7f8fa8fd2b567d6014f3abc4fed8a7203325447ff545d"
+      "bytes": 4046,
+      "sha256": "6ab31d55810acae0870dcb2d091af754cfb2da2bd664a586c95cd6e4c3c031b6"
     },
     {
       "id": "charts__actguard__templates__hpa.yaml",
@@ -95,8 +95,8 @@
       "category": "helm",
       "source_path": "charts/actguard/values.yaml",
       "public_path": "/manifests/charts/actguard/values.yaml",
-      "bytes": 2133,
-      "sha256": "11fb63c487d4f036b2d1d76fd7f9419cd1c383632161586d4a7142cfb10a7b4a"
+      "bytes": 2235,
+      "sha256": "5394b2bfbd2063434fb2b0a9989961e31f4403c17c67a552fa8e264d280f3963"
     },
     {
       "id": "infra__gcp__.checkov.yaml",
@@ -119,8 +119,8 @@
       "category": "gcp",
       "source_path": "infra/gcp/main.tf",
       "public_path": "/manifests/infra/gcp/main.tf",
-      "bytes": 6280,
-      "sha256": "e9eb2977ed16faf235fb3239af242f53c6aa68da75076a7148dd5a652e3492d3"
+      "bytes": 6590,
+      "sha256": "8a63dbd8a9cd548b356c30b2a0a291d1680e6d493d8638272f75ed7d2add336b"
     },
     {
       "id": "infra__gcp__outputs.tf",
@@ -175,8 +175,8 @@
       "category": "aws",
       "source_path": "infra/aws/main.tf",
       "public_path": "/manifests/infra/aws/main.tf",
-      "bytes": 14391,
-      "sha256": "55d3a6a345ddb7fdc4fed43f1b48f098c75a2880c7a203a90b49de1a9422b1c7"
+      "bytes": 14605,
+      "sha256": "025c43a172138c113478b3ab7ac052d678446720f2062e76f9984879930f3e20"
     },
     {
       "id": "infra__aws__outputs.tf",
@@ -215,16 +215,16 @@
       "category": "docker",
       "source_path": "docker/Dockerfile",
       "public_path": "/manifests/docker/Dockerfile",
-      "bytes": 1985,
-      "sha256": "e9a2ebe849626baaa7986e0a37737962a53595c0fc13f3405499fcd14b51fcb1"
+      "bytes": 2066,
+      "sha256": "c8cfcf087f3b76f18b2eb47570c75a66d6f2f8762c73b3a6e01e21895111b9e7"
     },
     {
       "id": "docker__docker-compose.yml",
       "category": "docker",
       "source_path": "docker/docker-compose.yml",
       "public_path": "/manifests/docker/docker-compose.yml",
-      "bytes": 1476,
-      "sha256": "b93d9e3a8e5553bdd520f8e0d353e8ffc78944acfcb9bb718e0f72c18e22519a"
+      "bytes": 1566,
+      "sha256": "ac029c879a9c1e6b908ef2b22cb3fb09b66e225a1baa9753b2783689ebcff454"
     },
     {
       "id": "docker__otel-collector-config.yaml",
@@ -247,8 +247,8 @@
       "category": "docker",
       "source_path": "docker/supervisor/main.go",
       "public_path": "/manifests/docker/supervisor/main.go",
-      "bytes": 8795,
-      "sha256": "ad9a5e99dfcb56459153572065ab0ba9031d61c3f03db3de806c6e61fcc966b6"
+      "bytes": 9086,
+      "sha256": "20e65bcca3107f0710e5caca5a047fe0bd1b49b8ac400e90c52e880d5b0d76ce"
     },
     {
       "id": "docker__verifier__Cargo.toml",

@@ -3,6 +3,15 @@
   "$id": "https://actguard.local/contracts/actguard.v1.json",
   "title": "ActGuard Infra & Chaos Wire Contract v1",
   "description": "Canonical JSON Schema Draft 2020-12 wire contracts for REST /v1/*, Edge /api/*, and ConnectRPC unary /actguard.v1.ChaosService/* aliases.",
+  "x-suite-contracts": {
+    "source_of_truth": "JPili/actguard",
+    "actguard_proto": "contracts/proto/actguard/v1/actguard.proto",
+    "veriledger_proto": "contracts/proto/veriledger/v1/veriledger.proto",
+    "veriledger_grpc_addr": "127.0.0.1:50051",
+    "chaos_worker_addr": "127.0.0.1:8082",
+    "chaos_fault_endpoint": "POST /chaos/fault",
+    "shared_neon_tables": ["otel_spans", "outbox_events", "chaos_runs"]
+  },
   "x-connectrpc": {
     "service": "actguard.v1.ChaosService",
     "content_type": "application/json",
@@ -236,40 +245,42 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "ring_id",
+        "seq_id",
         "trace_id",
         "span_id",
         "parent_span_id",
+        "name",
         "service_name",
-        "span_name",
-        "kind",
         "status_code",
         "start_time_ns",
         "duration_ns",
         "attributes"
       ],
       "properties": {
-        "ring_id": { "type": "integer", "minimum": 1 },
+        "seq_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
         "trace_id": { "$ref": "#/$defs/TraceId" },
         "span_id": { "$ref": "#/$defs/SpanId" },
         "parent_span_id": {
-          "anyOf": [
-            { "$ref": "#/$defs/SpanId" },
-            { "type": "null" }
-          ]
-        },
-        "service_name": { "type": "string", "minLength": 1 },
-        "span_name": { "type": "string", "minLength": 1 },
-        "kind": {
           "type": "string",
-          "enum": ["SERVER", "CLIENT", "INTERNAL", "PRODUCER", "CONSUMER"]
+          "pattern": "^(|[0-9a-f]{16})$"
         },
+        "name": { "type": "string", "minLength": 1 },
+        "service_name": { "type": "string", "minLength": 1 },
         "status_code": {
           "type": "string",
           "enum": ["OK", "ERROR", "UNSET"]
         },
-        "start_time_ns": { "type": "integer", "minimum": 0 },
-        "duration_ns": { "type": "integer", "minimum": 0 },
+        "start_time_ns": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "duration_ns": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
         "attributes": {
           "type": "object",
           "additionalProperties": true

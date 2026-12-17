@@ -23,12 +23,12 @@
         }
       ],
       "expected_spans": [
-        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "target.attempt#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
-        { "span_name": "target.attempt#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
-        { "span_name": "target.attempt#3", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
-        { "span_name": "target.attempt#4", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "OK" },
-        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+        { "name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "target.attempt#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "name": "target.attempt#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "name": "target.attempt#3", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "name": "target.attempt#4", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "OK" },
+        { "name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
       ]
     },
     {
@@ -52,10 +52,10 @@
         }
       ],
       "expected_spans": [
-        { "span_name": "engine.warmup.accepted", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "engine.warmup.ready", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
-        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+        { "name": "engine.warmup.accepted", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "engine.warmup.ready", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
       ]
     },
     {
@@ -79,10 +79,10 @@
         }
       ],
       "expected_spans": [
-        { "span_name": "engine.webhook.verify", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "engine.dedup.hit1", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
-        { "span_name": "engine.dedup.hit2", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
-        { "span_name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
+        { "name": "engine.webhook.verify", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "engine.dedup.hit1", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "name": "engine.dedup.hit2", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "OK" },
+        { "name": "ledger.commit", "service_name": "veriledger", "kind": "INTERNAL", "status_code": "OK" }
       ]
     },
     {
@@ -106,10 +106,10 @@
         }
       ],
       "expected_spans": [
-        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "target.call.timeout#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
-        { "span_name": "target.call.timeout#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
-        { "span_name": "oracle.circuit_open", "service_name": "chaos-oracle", "kind": "INTERNAL", "status_code": "OK" }
+        { "name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "target.call.timeout#1", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "name": "target.call.timeout#2", "service_name": "chaos-simulator", "kind": "CLIENT", "status_code": "ERROR" },
+        { "name": "oracle.circuit_open", "service_name": "chaos-oracle", "kind": "INTERNAL", "status_code": "OK" }
       ]
     },
     {
@@ -133,9 +133,9 @@
         }
       ],
       "expected_spans": [
-        { "span_name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
-        { "span_name": "engine.integrity.reject", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "ERROR" },
-        { "span_name": "otel.redactor.scrub", "service_name": "otel-redactor", "kind": "INTERNAL", "status_code": "OK" }
+        { "name": "engine.chaos.run", "service_name": "chaos-engine", "kind": "SERVER", "status_code": "OK" },
+        { "name": "engine.integrity.reject", "service_name": "chaos-engine", "kind": "INTERNAL", "status_code": "ERROR" },
+        { "name": "otel.redactor.scrub", "service_name": "otel-redactor", "kind": "INTERNAL", "status_code": "OK" }
       ]
     }
   ]

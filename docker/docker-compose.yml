@@ -8,7 +8,10 @@ services:
       - "8000:8000"
     environment:
       PORT: "8000"
-      INTERNAL_PORT: "8001"
+      INTERNAL_PORT: "8082"
+      GOMEMLIMIT: "140MiB"
+      GOGC: "50"
+      VERILEDGER_GRPC_ADDR: "127.0.0.1:50051"
       PYTHONDONTWRITEBYTECODE: "1"
       MALLOC_ARENA_MAX: "2"
       RING_BUFFER_MAX: "5000"

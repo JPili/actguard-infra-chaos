@@ -92,6 +92,26 @@ resource "google_cloud_run_v2_service" "chaos_engine" {
       }
 
       env {
+        name  = "GOMEMLIMIT"
+        value = "140MiB"
+      }
+
+      env {
+        name  = "GOGC"
+        value = "50"
+      }
+
+      env {
+        name  = "INTERNAL_PORT"
+        value = "8082"
+      }
+
+      env {
+        name  = "VERILEDGER_GRPC_ADDR"
+        value = "127.0.0.1:50051"
+      }
+
+      env {
         name  = "PYTHONDONTWRITEBYTECODE"
         value = "1"
       }

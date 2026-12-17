@@ -22,8 +22,11 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MALLOC_ARENA_MAX=2 \
+    GOMEMLIMIT=140MiB \
+    GOGC=50 \
     PORT=8000 \
-    INTERNAL_PORT=8001 \
+    INTERNAL_PORT=8082 \
+    VERILEDGER_GRPC_ADDR=127.0.0.1:50051 \
     ACTGUARD_PRESETS_PATH=/app/contracts/presets.v1.json
 
 WORKDIR /app/services/chaos-engine

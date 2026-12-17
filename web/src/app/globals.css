@@ -1,48 +1,54 @@
 :root {
-  --bg-shell: #111822;
-  --bg-shell-elevated: #1b2534;
-  --border-shell: #2b384c;
-  --ink-shell: #f3f5f8;
-  --ink-shell-muted: #aeb9ca;
+  /* Suite Palette Inherited from JPili/actguard: Flight-Test Telemetry Reduction Sheet */
+  --bg-shell: #11161D;
+  --bg-shell-elevated: #1A222D;
+  --border-shell: #2A3544;
+  --ink-shell: #F1F5F9;
+  --ink-shell-muted: #94A3B8;
+  --focus-on-dark: #60A5FA;
 
-  --bg-canvas: #f3f5f8;
-  --bg-surface: #ffffff;
-  --bg-rail: #e8edf4;
-  --bg-hover: #eef2f8;
-  --bg-code: #f8fafc;
+  --bg-canvas: #F4F5F7;
+  --bg-surface: #FFFFFF;
+  --bg-rail: #ECEFF3;
+  --bg-hover: #F8FAFC;
+  --bg-code: #F8FAFC;
 
-  --border-hairline: #d0d7e2;
-  --border-strong: #9aa6b8;
+  --border-hairline: #D5DBE3;
+  --border-strong: #B8C2CF;
 
-  --ink-primary: #111822;
-  --ink-secondary: #414e62;
-  --ink-muted: #556277;
+  --ink-primary: #0F172A;
+  --ink-secondary: #475569;
+  --ink-muted: #526071;
 
-  --accent-signal: #0f62fe;
-  --accent-signal-hover: #0a4ad1;
-  --accent-signal-wash: #edf4ff;
-  --accent-signal-border: #adc9ff;
+  --accent-signal: #1D4ED8;
+  --accent-signal-hover: #1E40AF;
+  --accent-signal-wash: #EFF6FF;
+  --accent-signal-border: #BFDBFE;
 
-  --state-pass: #0d7a5f;
-  --state-pass-ink: #085c47;
-  --state-pass-wash: #ecf8f3;
-  --state-pass-border: #9cd9c6;
+  --state-pass: #15803D;
+  --state-pass-ink: #15803D;
+  --state-pass-wash: #DCFCE7;
+  --state-pass-border: #86EFAC;
 
-  --state-warn: #b45309;
-  --state-warn-ink: #8a3d05;
-  --state-warn-wash: #fef6e7;
-  --state-warn-border: #f3cc8a;
+  --state-warn: #B45309;
+  --state-warn-ink: #92400E;
+  --state-warn-wash: #FFFBEB;
+  --state-warn-border: #F59E0B;
 
-  --state-fail: #c81e1e;
-  --state-fail-ink: #991b1b;
-  --state-fail-wash: #fef1f1;
-  --state-fail-border: #f5b4b4;
+  --state-fail: #B91C1C;
+  --state-fail-ink: #B91C1C;
+  --state-fail-wash: #FEE2E2;
+  --state-fail-border: #FCA5A5;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --state-inflight-ink: #0369A1;
+  --state-inflight-wash: #E0F2FE;
+  --state-inflight-border: #7DD3FC;
 
-  --radius-xs: 2px;
-  --radius-sm: 4px;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -62,6 +68,10 @@
 html {
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
 }
 
 body {
@@ -81,6 +91,11 @@ body {
 
 :focus-visible {
   outline: 2px solid var(--accent-signal);
+  outline-offset: 2px;
+}
+
+.top-bar :focus-visible {
+  outline: 2px solid var(--focus-on-dark);
   outline-offset: 2px;
 }
 
@@ -123,6 +138,24 @@ body {
   border: 0;
 }
 
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  background: var(--accent-signal);
+  color: #ffffff;
+  padding: 8px 14px;
+  border-radius: var(--radius-xs);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
+}
+
 /* Shell & Top Utility Bar */
 .console-shell {
   min-height: 100vh;
@@ -134,7 +167,17 @@ body {
   background-color: var(--bg-shell);
   color: var(--ink-shell);
   border-bottom: 1px solid var(--border-shell);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+@media (max-width: 768px) {
+  .top-bar {
+    position: static;
+    padding: var(--space-3);
+  }
 }
 
 .top-bar-inner {
@@ -158,10 +201,11 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  background-color: var(--accent-signal);
-  color: #ffffff;
+  width: 30px;
+  height: 30px;
+  background-color: var(--bg-shell-elevated);
+  border: 1px solid var(--border-shell);
+  color: var(--focus-on-dark);
   border-radius: var(--radius-xs);
   flex-shrink: 0;
 }
@@ -171,7 +215,7 @@ body {
   font-size: 1rem;
   font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--ink-shell);
 }
 
@@ -234,8 +278,8 @@ body {
 }
 
 .btn-shell:hover {
-  background-color: #253347;
-  border-color: #455873;
+  background-color: #243040;
+  border-color: #3D4E63;
 }
 
 /* Main Split Workbench */
@@ -288,6 +332,8 @@ body {
   padding: var(--space-3) var(--space-4);
   background-color: var(--bg-rail);
   border-bottom: 1px solid var(--border-hairline);
+  border-top-left-radius: calc(var(--radius-sm) - 1px);
+  border-top-right-radius: calc(var(--radius-sm) - 1px);
 }
 
 .pane-heading {
@@ -516,11 +562,11 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: var(--radius-xs);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   border: 1px solid transparent;
   white-space: nowrap;
 }
@@ -659,11 +705,9 @@ body {
 }
 
 .metric-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  color: var(--ink-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  color: var(--ink-secondary);
 }
 
 .metric-value {
@@ -822,8 +866,11 @@ body {
 }
 
 .waterfall-service {
-  font-size: 0.6875rem;
-  color: var(--ink-muted);
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .waterfall-track-cell {
@@ -930,7 +977,7 @@ body {
 
 .artifact-body {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
   min-height: 240px;
 }
 
@@ -988,4 +1035,15 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

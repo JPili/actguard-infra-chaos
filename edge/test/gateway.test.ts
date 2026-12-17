@@ -419,17 +419,16 @@ describe("ActGuard Edge Gateway", () => {
             JSON.stringify({
               rows: [
                 {
-                  ring_id: 1,
+                  seq_id: "1",
                   trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
                   span_id: "00f067aa0ba902b7",
-                  parent_span_id: null,
+                  parent_span_id: "",
                   service_name: "chaos-engine",
-                  span_name: "engine.chaos.run",
-                  kind: "SERVER",
+                  name: "engine.chaos.run",
                   status_code: "OK",
-                  start_time_ns: 1700000000000000000,
-                  duration_ns: 4200000,
-                  attributes: {},
+                  start_time_ns: "1700000000000000000",
+                  duration_ns: "4200000",
+                  attributes: { "span.kind": "SERVER" },
                 },
               ],
             }),
@@ -492,6 +491,12 @@ describe("ActGuard Edge Gateway", () => {
     expect(spansJson.total_in_ring).toBe(1);
     expect(spansJson.ring_max).toBe(5000);
     expect(spansJson.spans).toHaveLength(1);
+    expect(neonQueries.some((q) => q.includes("seq_id::text AS seq_id"))).toBe(true);
+    expect(neonQueries.some((q) => q.includes("start_time_ns::text AS start_time_ns"))).toBe(true);
+    expect(spansResp.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(spansResp.headers.get("x-frame-options")).toBe("DENY");
+    expect(spansResp.headers.get("content-security-policy")).toBe("default-src 'none'");
+    expect(spansResp.headers.get("strict-transport-security")).toContain("max-age=63072000");
 
     const ledgerResp = await worker.fetch(
       new Request("https://actguard.example.com/api/ledger?limit=2"),
@@ -900,6 +905,11 @@ describe("ActGuard Edge Gateway", () => {
       ctx,
     );
     expect(assetResp.status).toBe(200);
+    expect(assetResp.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(assetResp.headers.get("x-frame-options")).toBe("DENY");
+    expect(assetResp.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(assetResp.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(assetResp.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(await assetResp.text()).toContain("static asset");
 
     expect(calledUrls.some((u) => u.endsWith("/healthz"))).toBe(true);

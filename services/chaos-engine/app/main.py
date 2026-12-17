@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +18,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import Settings
 from app.models import (
+    ChaosFaultRequest,
+    ChaosFaultResponse,
     ChaosRunRequest,
     ChaosRunResponse,
     ConnectEmptyRequest,
@@ -24,6 +27,7 @@ from app.models import (
     ConnectListSpansRequest,
     ErrorCodeCategory,
     ErrorEnvelope,
+    SpanKind,
     WarmupAcceptedResponse,
 )
 from app.storage import (
@@ -267,17 +271,23 @@ def create_app(
         if not emitter.enabled:
             return
         listed = await storage.list_spans(trace_id=trace_id, limit=50)
+        valid_kinds = {"SERVER", "CLIENT", "INTERNAL", "PRODUCER", "CONSUMER"}
         synth = [
             SynthesizedSpan(
                 trace_id=s.trace_id,
                 span_id=s.span_id,
-                parent_span_id=s.parent_span_id,
+                parent_span_id=s.parent_span_id or None,
                 service_name=s.service_name,
-                span_name=s.span_name,
-                kind=s.kind,
+                span_name=s.name,
+                kind=cast(
+                    SpanKind,
+                    s.attributes.get("span.kind")
+                    if s.attributes.get("span.kind") in valid_kinds
+                    else "INTERNAL",
+                ),
                 status_code=s.status_code,
-                start_time_ns=s.start_time_ns,
-                duration_ns=s.duration_ns,
+                start_time_ns=int(s.start_time_ns),
+                duration_ns=int(s.duration_ns),
                 attributes=s.attributes,
             )
             for s in listed.spans
@@ -310,6 +320,19 @@ def create_app(
     @fastapi_app.get("/readyz")
     async def readyz() -> dict[str, bool]:
         return {"ready": True}
+
+    @fastapi_app.post("/chaos/fault", response_model=ChaosFaultResponse)
+    async def inject_fault(body: ChaosFaultRequest) -> ChaosFaultResponse:
+        """Suite-compatible Repo 1 chaos_worker endpoint (127.0.0.1:8082 POST /chaos/fault)."""
+        clamped_ms = min(max(int(body.delay_ms), 0), 200)
+        if clamped_ms > 0:
+            await asyncio.sleep(clamped_ms / 1000.0)
+        return ChaosFaultResponse(
+            injected=True,
+            preset=body.preset,
+            fault_mode=body.fault_mode,
+            delay_ms=clamped_ms,
+        )
 
     async def _execute_chaos_run(
         request: Request, body: ChaosRunRequest

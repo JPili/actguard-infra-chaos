@@ -11,8 +11,8 @@ The Python chaos engine (`services/chaos-engine/`) runs in constrained single-wo
 
 1. **Pure-HTTP OTLP Only (`opentelemetry-exporter-otlp-proto-http`):** Prohibit `grpcio` completely from `services/chaos-engine/pyproject.toml` (enforced via CI and `make lint`). Export OTLP spans over HTTP (`4318`) using `opentelemetry-exporter-otlp-proto-http` / `httpx`.
 2. **Dual-Mode Storage with `<= 5,000`-Row `otel_spans` Ring Buffer (`contracts/otel_spans.sql`):**
-   - Persist trace spans to `otel_spans` (PostgreSQL/Neon when `DATABASE_URL` or `NEON_HTTP_URL` is configured, or standalone SQLite `:memory:` / local DB in credential-free demo mode).
-   - Enforce a hard `<= 5,000`-row cap after every batch insert by pruning rows with `ring_id <= MAX(ring_id) - 5000` (PostgreSQL trigger/delete and identical SQLite eviction).
+   - Persist trace spans to `otel_spans` aligned verbatim to Repo 1 (`seq_id`, `trace_id`, `span_id`, `parent_span_id`, `name`, `service_name`, `status_code`, `attributes`, `start_time_ns`, `duration_ns`, `created_at`) with 64-bit decimal-string serialization on the JSON wire (`BigInt`-safe in browsers).
+   - Enforce a hard `<= 5,000`-row cap after every batch insert via `enforce_otel_spans_ring_buffer()` (`OFFSET 5000 LIMIT 1`, pruning rows with `seq_id <= cutoff_seq_id`), with identical SQLite eviction in credential-free demo mode.
 3. **Mandatory Header Redaction:** Both `edge/` and `services/chaos-engine/` replace values for case-insensitive keys `authorization`, `cookie`, `set-cookie`, `x-origin-secret`, `stripe-signature`, and `x-api-key` with `"[REDACTED]"` before storing span `attributes`.
 4. **Edge-Cached Neon HTTP Reads:** `GET /api/spans` and `GET /api/ledger` apply `Cache-Control: public, max-age=15, stale-while-revalidate=60` at the Worker layer.
 

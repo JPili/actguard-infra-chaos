@@ -201,7 +201,7 @@ export default function ConsolePage() {
         true,
       );
       const redactorSpan =
-        spans.find((s) => s.span_name === "otel.redactor.scrub") ??
+        spans.find((s) => s.name === "otel.redactor.scrub") ??
         spans[0] ??
         null;
       setRunnerState({
@@ -420,7 +420,7 @@ export default function ConsolePage() {
         onResetBaseline={handleResetBaseline}
       />
 
-      <main className="workbench-container">
+      <main id="main-console" className="workbench-container">
         <PresetRunnerRail
           presets={PRESETS}
           selectedPresetId={selectedPresetId}

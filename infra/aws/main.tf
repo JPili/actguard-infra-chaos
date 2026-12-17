@@ -497,10 +497,14 @@ resource "aws_ecs_task_definition" "chaos_engine" {
       ]
       environment = [
         { name = "MALLOC_ARENA_MAX", value = "2" },
+        { name = "GOMEMLIMIT", value = "140MiB" },
+        { name = "GOGC", value = "50" },
         { name = "PYTHONDONTWRITEBYTECODE", value = "1" },
         { name = "RING_BUFFER_MAX", value = "5000" },
         { name = "OTEL_SERVICE_NAME", value = "chaos-engine" },
-        { name = "PORT", value = "8000" }
+        { name = "PORT", value = "8000" },
+        { name = "INTERNAL_PORT", value = "8082" },
+        { name = "VERILEDGER_GRPC_ADDR", value = "127.0.0.1:50051" }
       ]
       logConfiguration = {
         logDriver = "awslogs"

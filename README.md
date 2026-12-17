@@ -58,7 +58,7 @@ flowchart LR
 
 | Path | Purpose |
 | :--- | :--- |
-| `contracts/` | Canonical JSON Schemas (`actguard.v1.json`, `veriledger.v1.json`, `presets.v1.json`) and Neon/Postgres DDL (`otel_spans.sql`). |
+| `contracts/` | Canonical JSON Schemas (`actguard.v1.json`, `veriledger.v1.json`, `presets.v1.json`), mirrored Repo 1 protobuf contracts (`proto/`), and shared-Neon DDL (`otel_spans.sql`). |
 | `docs/adr/` | Four Architecture Decision Records covering Edge Gate/202, pure-HTTP OTLP/ring buffer, dual-cloud zero-idle OpenTofu, and exogenous oracle/ledger. |
 | `services/chaos-engine/` | FastAPI + Pydantic v2 chaos simulator, exogenous deterministic oracle, SHA-256 hash-chained ledger, pure-HTTP OTLP emitter, and dual-mode storage. |
 | `edge/` | Cloudflare Workers gateway (`wrangler.jsonc`), Free SQLite `GlobalGateDO`, request guards, header redaction, Neon read cache, and 12h Aiven Kafka heartbeat. |

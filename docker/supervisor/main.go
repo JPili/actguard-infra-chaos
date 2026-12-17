@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,9 +26,11 @@ import (
 )
 
 const (
-	defaultPort         = "8000"
-	defaultInternalPort = "8001"
-	defaultWaitReadyMs  = 1500
+	defaultPort            = "8000"
+	defaultInternalPort    = "8082"
+	defaultWaitReadyMs     = 1500
+	defaultMemoryLimitByte = 140 * 1024 * 1024
+	defaultGCPercent       = 50
 )
 
 type supervisor struct {
@@ -190,6 +193,7 @@ func (s *supervisor) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	needsLazySpawn := r.URL.Path == "/readyz" ||
+		r.URL.Path == "/chaos/fault" ||
 		strings.HasPrefix(r.URL.Path, "/v1/") ||
 		strings.HasPrefix(r.URL.Path, "/actguard.v1.ChaosService/")
 
@@ -307,6 +311,12 @@ func reapZombies(sup *supervisor) {
 }
 
 func main() {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(defaultMemoryLimitByte)
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(defaultGCPercent)
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort

@@ -7,8 +7,12 @@ import {
   type ChaosRunnerState,
 } from "../../src/lib/api-client";
 import { PRESET_IDS } from "../../src/lib/contracts";
-import { PRESETS } from "../../src/lib/fixtures";
+import { BASELINE_SPANS, PRESETS } from "../../src/lib/fixtures";
 import { computeLedgerEventHash, GENESIS_PREV_HASH } from "../../src/lib/sha256";
+import {
+  formatDurationFromNs,
+  parseNsBigInt,
+} from "../../src/components/TraceWaterfall";
 
 function jsonResp(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -24,10 +28,33 @@ describe("contracts & presets parity", () => {
       "utf-8",
     );
     const parsed = JSON.parse(raw) as {
-      presets: Array<{ preset_id: string }>;
+      presets: Array<{
+        preset_id: string;
+        expected_spans: Array<{ name: string }>;
+      }>;
     };
     expect(parsed.presets.map((p) => p.preset_id)).toEqual([...PRESET_IDS]);
     expect(PRESETS.map((p) => p.preset_id)).toEqual([...PRESET_IDS]);
+    expect(
+      parsed.presets.map((p) => p.expected_spans.map((s) => s.name)),
+    ).toEqual(PRESETS.map((p) => p.expected_spans.map((s) => s.name)));
+  });
+
+  it("preserves 64-bit nanosecond span precision via BigInt and matches suite otel_spans contract", () => {
+    const a = parseNsBigInt("1765926000000000000");
+    const b = parseNsBigInt("1765926000000000123");
+    expect(b - a).toBe(123n);
+    expect(formatDurationFromNs(123n)).toBe("123 ns");
+    expect(formatDurationFromNs(450_000n)).toBe("450.0 us");
+    expect(formatDurationFromNs(4_200_000n)).toBe("4.20 ms");
+
+    for (const span of BASELINE_SPANS) {
+      expect(span.seq_id).toMatch(/^[1-9][0-9]*$/);
+      expect(span.start_time_ns).toMatch(/^[0-9]+$/);
+      expect(span.duration_ns).toMatch(/^[0-9]+$/);
+      expect(span.parent_span_id).toMatch(/^(|[0-9a-f]{16})$/);
+      expect(span.name.length).toBeGreaterThan(0);
+    }
   });
 
   it("computes deterministic veriledger.v1 SHA-256 hash", () => {

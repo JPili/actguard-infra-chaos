@@ -66,7 +66,7 @@ async def test_ring_buffer_evicts_above_5000_rows() -> None:
         assert listed.total_in_ring == 5000
         assert listed.ring_max == 5000
         # Newest spans retained (5250..5241), oldest 1..250 evicted
-        assert listed.spans[0].ring_id == 5250
+        assert listed.spans[0].seq_id == "5250"
         assert listed.spans[0].attributes["authorization"] == REDACTED_VALUE
     finally:
         await store.close()
@@ -125,7 +125,7 @@ async def test_neon_http_storage_mock_adapter() -> None:
         body = json.loads(request.content.decode("utf-8"))
         sql = body["query"]
         queries.append(sql)
-        if "FROM chaos_runs" in sql:
+        if "FROM chaos_engine_runs" in sql:
             return httpx.Response(200, json={"rows": []})
         if "FROM veriledger_events" in sql:
             return httpx.Response(200, json={"rows": []})
@@ -176,7 +176,7 @@ async def test_neon_http_storage_mock_adapter() -> None:
         assert any("INSERT INTO otel_spans" in q for q in queries)
         assert any("DELETE FROM otel_spans" in q for q in queries)
         assert any("INSERT INTO veriledger_events" in q for q in queries)
-        assert any("INSERT INTO chaos_runs" in q for q in queries)
+        assert any("INSERT INTO chaos_engine_runs" in q for q in queries)
 
         verify = await store.verify_ledger()
         assert verify.chain_intact is True

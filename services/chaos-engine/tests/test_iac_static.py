@@ -188,12 +188,13 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert "go 1.27" in go_mod
 
     main_go = (docker_dir / "supervisor" / "main.go").read_text(encoding="utf-8")
-    assert 'defaultPort         = "8000"' in main_go
-    assert 'defaultInternalPort = "8001"' in main_go
+    assert 'defaultPort            = "8000"' in main_go
+    assert 'defaultInternalPort    = "8082"' in main_go
     assert '"--workers", "1"' in main_go
     assert '"--loop", "uvloop"' in main_go
     assert '"/healthz"' in main_go
     assert '"/readyz"' in main_go
+    assert '"/chaos/fault"' in main_go
     assert "StatusServiceUnavailable" in main_go
     assert '"/v1/"' in main_go
     assert '"/actguard.v1.ChaosService/"' in main_go

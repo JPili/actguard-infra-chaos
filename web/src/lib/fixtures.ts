@@ -24,12 +24,12 @@ export const PRESETS: readonly PresetDefinition[] = [
       { name: "ledger_chain_valid", expected: "chain_intact=true" },
     ],
     expected_spans: [
-      { span_name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "target.attempt#1", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
-      { span_name: "target.attempt#2", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
-      { span_name: "target.attempt#3", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
-      { span_name: "target.attempt#4", service_name: "chaos-simulator", kind: "CLIENT", status_code: "OK" },
-      { span_name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "target.attempt#1", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
+      { name: "target.attempt#2", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
+      { name: "target.attempt#3", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
+      { name: "target.attempt#4", service_name: "chaos-simulator", kind: "CLIENT", status_code: "OK" },
+      { name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
     ],
   },
   {
@@ -45,10 +45,10 @@ export const PRESETS: readonly PresetDefinition[] = [
       { name: "ledger_chain_valid", expected: "chain_intact=true" },
     ],
     expected_spans: [
-      { span_name: "engine.warmup.accepted", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "engine.warmup.ready", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
-      { span_name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.warmup.accepted", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "engine.warmup.ready", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
     ],
   },
   {
@@ -64,10 +64,10 @@ export const PRESETS: readonly PresetDefinition[] = [
       { name: "header_redaction_verified", expected: "[REDACTED]" },
     ],
     expected_spans: [
-      { span_name: "engine.webhook.verify", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "engine.dedup.hit1", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
-      { span_name: "engine.dedup.hit2", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
-      { span_name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.webhook.verify", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "engine.dedup.hit1", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.dedup.hit2", service_name: "chaos-engine", kind: "INTERNAL", status_code: "OK" },
+      { name: "ledger.commit", service_name: "veriledger", kind: "INTERNAL", status_code: "OK" },
     ],
   },
   {
@@ -83,10 +83,10 @@ export const PRESETS: readonly PresetDefinition[] = [
       { name: "zero_orphan_writes", expected: "0 orphan writes" },
     ],
     expected_spans: [
-      { span_name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "target.call.timeout#1", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
-      { span_name: "target.call.timeout#2", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
-      { span_name: "oracle.circuit_open", service_name: "chaos-oracle", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "target.call.timeout#1", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
+      { name: "target.call.timeout#2", service_name: "chaos-simulator", kind: "CLIENT", status_code: "ERROR" },
+      { name: "oracle.circuit_open", service_name: "chaos-oracle", kind: "INTERNAL", status_code: "OK" },
     ],
   },
   {
@@ -102,9 +102,9 @@ export const PRESETS: readonly PresetDefinition[] = [
       { name: "ledger_chain_unbroken", expected: "chain_intact=true" },
     ],
     expected_spans: [
-      { span_name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
-      { span_name: "engine.integrity.reject", service_name: "chaos-engine", kind: "INTERNAL", status_code: "ERROR" },
-      { span_name: "otel.redactor.scrub", service_name: "otel-redactor", kind: "INTERNAL", status_code: "OK" },
+      { name: "engine.chaos.run", service_name: "chaos-engine", kind: "SERVER", status_code: "OK" },
+      { name: "engine.integrity.reject", service_name: "chaos-engine", kind: "INTERNAL", status_code: "ERROR" },
+      { name: "otel.redactor.scrub", service_name: "otel-redactor", kind: "INTERNAL", status_code: "OK" },
     ],
   },
 ];
@@ -113,12 +113,12 @@ export const BASELINE_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 export const BASELINE_RUN_ID = "run-http500-0001";
 export const BASELINE_IDEM_KEY = "idem-9f8e7d6c5b4a3210";
 
-const BASE_START_NS = 1_765_926_000_000_000_000;
+const BASE_START_NS = 1_765_926_000_000_000_000n;
 
 export function buildSpansForPreset(
   presetId: PresetId,
   traceId: string,
-  startRingId = 1,
+  startSeqId = 1,
   includeEdgeSpan = true,
 ): OtelSpan[] {
   const edgeSpanId = "e100000000000001";
@@ -127,17 +127,17 @@ export function buildSpansForPreset(
   if (presetId === "preset-http-500-burst") {
     const engineSpans: OtelSpan[] = [
       {
-        ring_id: startRingId + (includeEdgeSpan ? 1 : 0),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 1 : 0)),
         trace_id: traceId,
         span_id: rootSpanId,
-        parent_span_id: includeEdgeSpan ? edgeSpanId : null,
+        parent_span_id: includeEdgeSpan ? edgeSpanId : "",
         service_name: "chaos-engine",
-        span_name: "engine.chaos.run",
-        kind: "SERVER",
+        name: "engine.chaos.run",
         status_code: "OK",
-        start_time_ns: BASE_START_NS + 2_200_000,
-        duration_ns: 46_800_000,
+        start_time_ns: (BASE_START_NS + 2_200_000n).toString(),
+        duration_ns: "46800000",
         attributes: {
+          "span.kind": "SERVER",
           "actguard.preset_id": presetId,
           "actguard.target_mode": "standalone_simulator",
           "http.request.headers": {
@@ -149,85 +149,85 @@ export function buildSpansForPreset(
         },
       },
       {
-        ring_id: startRingId + (includeEdgeSpan ? 2 : 1),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 2 : 1)),
         trace_id: traceId,
         span_id: "1100000000000001",
         parent_span_id: rootSpanId,
         service_name: "chaos-simulator",
-        span_name: "target.attempt#1",
-        kind: "CLIENT",
+        name: "target.attempt#1",
         status_code: "ERROR",
-        start_time_ns: BASE_START_NS + 4_500_000,
-        duration_ns: 8_400_000,
+        start_time_ns: (BASE_START_NS + 4_500_000n).toString(),
+        duration_ns: "8400000",
         attributes: {
+          "span.kind": "CLIENT",
           "http.status_code": 503,
           "retry.attempt": 1,
           "fault.injected": "http_500_burst",
         },
       },
       {
-        ring_id: startRingId + (includeEdgeSpan ? 3 : 2),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 3 : 2)),
         trace_id: traceId,
         span_id: "1100000000000002",
         parent_span_id: rootSpanId,
         service_name: "chaos-simulator",
-        span_name: "target.attempt#2",
-        kind: "CLIENT",
+        name: "target.attempt#2",
         status_code: "ERROR",
-        start_time_ns: BASE_START_NS + 14_200_000,
-        duration_ns: 8_100_000,
+        start_time_ns: (BASE_START_NS + 14_200_000n).toString(),
+        duration_ns: "8100000",
         attributes: {
+          "span.kind": "CLIENT",
           "http.status_code": 500,
           "retry.attempt": 2,
           "fault.injected": "http_500_burst",
         },
       },
       {
-        ring_id: startRingId + (includeEdgeSpan ? 4 : 3),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 4 : 3)),
         trace_id: traceId,
         span_id: "1100000000000003",
         parent_span_id: rootSpanId,
         service_name: "chaos-simulator",
-        span_name: "target.attempt#3",
-        kind: "CLIENT",
+        name: "target.attempt#3",
         status_code: "ERROR",
-        start_time_ns: BASE_START_NS + 24_000_000,
-        duration_ns: 7_900_000,
+        start_time_ns: (BASE_START_NS + 24_000_000n).toString(),
+        duration_ns: "7900000",
         attributes: {
+          "span.kind": "CLIENT",
           "http.status_code": 503,
           "retry.attempt": 3,
           "fault.injected": "http_500_burst",
         },
       },
       {
-        ring_id: startRingId + (includeEdgeSpan ? 5 : 4),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 5 : 4)),
         trace_id: traceId,
         span_id: "1100000000000004",
         parent_span_id: rootSpanId,
         service_name: "chaos-simulator",
-        span_name: "target.attempt#4",
-        kind: "CLIENT",
+        name: "target.attempt#4",
         status_code: "OK",
-        start_time_ns: BASE_START_NS + 33_500_000,
-        duration_ns: 6_200_000,
+        start_time_ns: (BASE_START_NS + 33_500_000n).toString(),
+        duration_ns: "6200000",
         attributes: {
+          "span.kind": "CLIENT",
           "http.status_code": 200,
           "retry.attempt": 4,
           "recovery.mode": "bounded_retry",
         },
       },
       {
-        ring_id: startRingId + (includeEdgeSpan ? 6 : 5),
+        seq_id: String(startSeqId + (includeEdgeSpan ? 6 : 5)),
         trace_id: traceId,
         span_id: "1100000000000005",
         parent_span_id: rootSpanId,
         service_name: "veriledger",
-        span_name: "ledger.commit",
-        kind: "INTERNAL",
+        name: "ledger.commit",
         status_code: "OK",
-        start_time_ns: BASE_START_NS + 40_900_000,
-        duration_ns: 6_900_000,
+        start_time_ns: (BASE_START_NS + 40_900_000n).toString(),
+        duration_ns: "6900000",
         attributes: {
+          "span.kind": "INTERNAL",
           "veriledger.schema": "veriledger.v1",
           "veriledger.double_write_guard": "UNIQUE(idempotency_key)+advisory_lock",
           "http.request.headers": {
@@ -244,17 +244,17 @@ export function buildSpansForPreset(
 
     return [
       {
-        ring_id: startRingId,
+        seq_id: String(startSeqId),
         trace_id: traceId,
         span_id: edgeSpanId,
-        parent_span_id: null,
+        parent_span_id: "",
         service_name: "actguard-edge",
-        span_name: "edge.ingress",
-        kind: "SERVER",
+        name: "edge.ingress",
         status_code: "OK",
-        start_time_ns: BASE_START_NS,
-        duration_ns: 50_400_000,
+        start_time_ns: BASE_START_NS.toString(),
+        duration_ns: "50400000",
         attributes: {
+          "span.kind": "SERVER",
           "http.method": "POST",
           "http.route": "/api/chaos/run",
           "http.status_code": 200,
@@ -275,27 +275,27 @@ export function buildSpansForPreset(
 
   const spec = PRESETS.find((p) => p.preset_id === presetId) ?? PRESETS[0]!;
   const spans: OtelSpan[] = [];
-  let cursorRing = startRingId;
-  const totalNs = 42_000_000;
+  let cursorSeq = startSeqId;
+  const totalNs = 42_000_000n;
 
   if (includeEdgeSpan) {
     spans.push({
-      ring_id: cursorRing,
+      seq_id: String(cursorSeq),
       trace_id: traceId,
       span_id: edgeSpanId,
-      parent_span_id: null,
+      parent_span_id: "",
       service_name: "actguard-edge",
-      span_name:
+      name:
         presetId === "preset-cold-start-202"
           ? "edge.gate.wake"
           : presetId === "preset-duplicate-webhook"
             ? "edge.webhook.verify"
             : "edge.ingress",
-      kind: "SERVER",
       status_code: "OK",
-      start_time_ns: BASE_START_NS,
-      duration_ns: totalNs,
+      start_time_ns: BASE_START_NS.toString(),
+      duration_ns: totalNs.toString(),
       attributes: {
+        "span.kind": "SERVER",
         "http.method": "POST",
         "http.route":
           presetId === "preset-duplicate-webhook"
@@ -312,40 +312,45 @@ export function buildSpansForPreset(
         },
       },
     });
-    cursorRing += 1;
+    cursorSeq += 1;
   }
 
-  const stepNs = Math.floor((totalNs - 6_000_000) / Math.max(1, spec.expected_spans.length));
+  const stepNs = (totalNs - 6_000_000n) / BigInt(Math.max(1, spec.expected_spans.length));
   spec.expected_spans.forEach((item, index) => {
     const isRootEngine = index === 0;
     const spanId = isRootEngine
       ? rootSpanId
       : `22000000000000${String(index + 1).padStart(2, "0")}`;
     const startNs = isRootEngine
-      ? BASE_START_NS + 2_000_000
-      : BASE_START_NS + 3_500_000 + index * stepNs;
-    const durNs = isRootEngine ? totalNs - 4_000_000 : Math.max(3_200_000, stepNs - 1_200_000);
+      ? BASE_START_NS + 2_000_000n
+      : BASE_START_NS + 3_500_000n + BigInt(index) * stepNs;
+    const rawDurNs = stepNs - 1_200_000n;
+    const durNs = isRootEngine
+      ? totalNs - 4_000_000n
+      : rawDurNs > 3_200_000n
+        ? rawDurNs
+        : 3_200_000n;
 
     spans.push({
-      ring_id: cursorRing + index,
+      seq_id: String(cursorSeq + index),
       trace_id: traceId,
       span_id: spanId,
       parent_span_id: isRootEngine
         ? includeEdgeSpan
           ? edgeSpanId
-          : null
+          : ""
         : rootSpanId,
       service_name: item.service_name,
-      span_name: item.span_name,
-      kind: item.kind,
+      name: item.name,
       status_code: item.status_code,
-      start_time_ns: startNs,
-      duration_ns: durNs,
+      start_time_ns: startNs.toString(),
+      duration_ns: durNs.toString(),
       attributes: {
+        "span.kind": item.kind,
         "actguard.preset_id": presetId,
         "actguard.fault_kind": spec.fault_kind,
-        ...(item.span_name === "otel.redactor.scrub" ||
-        item.span_name === "engine.webhook.verify"
+        ...(item.name === "otel.redactor.scrub" ||
+        item.name === "engine.webhook.verify"
           ? {
               "http.request.headers": {
                 authorization: "[REDACTED]",

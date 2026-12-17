@@ -25,7 +25,6 @@ from app.models import (
     OracleVerdict,
     OtelSpan,
     PresetId,
-    SpanKind,
     SpansListResponse,
     SpanStatusCode,
     VerdictStatus,
@@ -128,22 +127,20 @@ def _find_schema_sql() -> str:
 
 _SQLITE_DDL = """
 CREATE TABLE IF NOT EXISTS otel_spans (
-  ring_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq_id         INTEGER PRIMARY KEY AUTOINCREMENT,
   trace_id       TEXT NOT NULL,
   span_id        TEXT NOT NULL,
-  parent_span_id TEXT,
+  parent_span_id TEXT NOT NULL DEFAULT '',
+  name           TEXT NOT NULL,
   service_name   TEXT NOT NULL,
-  span_name      TEXT NOT NULL,
-  kind           TEXT NOT NULL CHECK (kind IN ('SERVER','CLIENT','INTERNAL','PRODUCER','CONSUMER')),
-  status_code    TEXT NOT NULL CHECK (status_code IN ('OK','ERROR','UNSET')),
+  status_code    TEXT NOT NULL DEFAULT 'OK',
+  attributes     TEXT NOT NULL DEFAULT '{}',
   start_time_ns  INTEGER NOT NULL,
   duration_ns    INTEGER NOT NULL CHECK (duration_ns >= 0),
-  attributes     TEXT NOT NULL DEFAULT '{}',
   created_at     TEXT NOT NULL,
   UNIQUE (trace_id, span_id)
 );
-CREATE INDEX IF NOT EXISTS idx_otel_spans_trace_start ON otel_spans (trace_id, start_time_ns ASC);
-CREATE INDEX IF NOT EXISTS idx_otel_spans_created ON otel_spans (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_otel_spans_trace ON otel_spans (trace_id, start_time_ns ASC);
 
 CREATE TABLE IF NOT EXISTS veriledger_events (
   seq              INTEGER PRIMARY KEY,
@@ -158,7 +155,7 @@ CREATE TABLE IF NOT EXISTS veriledger_events (
 );
 CREATE INDEX IF NOT EXISTS idx_veriledger_trace ON veriledger_events (trace_id);
 
-CREATE TABLE IF NOT EXISTS chaos_runs (
+CREATE TABLE IF NOT EXISTS chaos_engine_runs (
   idempotency_key  TEXT PRIMARY KEY,
   preset_id        TEXT NOT NULL,
   status           TEXT NOT NULL CHECK (status IN ('warming_up','completed')),
@@ -259,33 +256,32 @@ class SqliteStorage(ChaosStorage):
     ) -> int:
         now = _now_iso()
         for sp in spans:
-            clean_attrs = redact_attributes(sp.attributes)
+            clean_attrs = redact_attributes({"span.kind": sp.kind, **sp.attributes})
             conn.execute(
                 """
                 INSERT OR IGNORE INTO otel_spans
-                  (trace_id, span_id, parent_span_id, service_name, span_name, kind,
-                   status_code, start_time_ns, duration_ns, attributes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  (trace_id, span_id, parent_span_id, name, service_name,
+                   status_code, attributes, start_time_ns, duration_ns, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sp.trace_id,
                     sp.span_id,
-                    sp.parent_span_id,
-                    sp.service_name,
+                    sp.parent_span_id or "",
                     sp.span_name,
-                    sp.kind,
+                    sp.service_name,
                     sp.status_code,
+                    json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                     sp.start_time_ns,
                     sp.duration_ns,
-                    json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                     now,
                 ),
             )
         conn.execute(
             """
             DELETE FROM otel_spans
-            WHERE ring_id NOT IN (
-              SELECT ring_id FROM otel_spans ORDER BY ring_id DESC LIMIT ?
+            WHERE seq_id NOT IN (
+              SELECT seq_id FROM otel_spans ORDER BY seq_id DESC LIMIT ?
             )
             """,
             (self.ring_buffer_max,),
@@ -383,7 +379,7 @@ class SqliteStorage(ChaosStorage):
         if update_existing_run:
             conn.execute(
                 """
-                UPDATE chaos_runs
+                UPDATE chaos_engine_runs
                 SET status = 'completed', polls_remaining = 0, response_json = ?, updated_at = ?
                 WHERE idempotency_key = ?
                 """,
@@ -392,7 +388,7 @@ class SqliteStorage(ChaosStorage):
         else:
             conn.execute(
                 """
-                INSERT INTO chaos_runs
+                INSERT INTO chaos_engine_runs
                   (idempotency_key, preset_id, status, polls_remaining, attempt,
                    trace_id, response_json, created_at, updated_at)
                 VALUES (?, ?, 'completed', 0, 1, ?, ?, ?, ?)
@@ -419,7 +415,7 @@ class SqliteStorage(ChaosStorage):
             try:
                 existing = conn.execute(
                     "SELECT preset_id, status, attempt, trace_id, response_json "
-                    "FROM chaos_runs WHERE idempotency_key = ?",
+                    "FROM chaos_engine_runs WHERE idempotency_key = ?",
                     (idempotency_key,),
                 ).fetchone()
                 if existing is not None:
@@ -448,7 +444,7 @@ class SqliteStorage(ChaosStorage):
                     now = _now_iso()
                     conn.execute(
                         """
-                        INSERT INTO chaos_runs
+                        INSERT INTO chaos_engine_runs
                           (idempotency_key, preset_id, status, polls_remaining, attempt,
                            trace_id, response_json, created_at, updated_at)
                         VALUES (?, ?, 'warming_up', ?, 1, ?, NULL, ?, ?)
@@ -496,7 +492,7 @@ class SqliteStorage(ChaosStorage):
             try:
                 row = conn.execute(
                     "SELECT preset_id, status, polls_remaining, attempt, trace_id, response_json "
-                    "FROM chaos_runs WHERE idempotency_key = ?",
+                    "FROM chaos_engine_runs WHERE idempotency_key = ?",
                     (idempotency_key,),
                 ).fetchone()
                 if row is None:
@@ -516,7 +512,7 @@ class SqliteStorage(ChaosStorage):
                 if remaining > 0:
                     conn.execute(
                         """
-                        UPDATE chaos_runs
+                        UPDATE chaos_engine_runs
                         SET polls_remaining = ?, attempt = ?, updated_at = ?
                         WHERE idempotency_key = ?
                         """,
@@ -573,11 +569,11 @@ class SqliteStorage(ChaosStorage):
             if trace_id:
                 rows = conn.execute(
                     """
-                    SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                           span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                    SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                           service_name, status_code, start_time_ns, duration_ns, attributes
                     FROM otel_spans
                     WHERE trace_id = ?
-                    ORDER BY start_time_ns ASC, ring_id ASC
+                    ORDER BY start_time_ns ASC, seq_id ASC
                     LIMIT ?
                     """,
                     (trace_id, limit),
@@ -585,10 +581,10 @@ class SqliteStorage(ChaosStorage):
             else:
                 rows = conn.execute(
                     """
-                    SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                           span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                    SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                           service_name, status_code, start_time_ns, duration_ns, attributes
                     FROM otel_spans
-                    ORDER BY ring_id DESC
+                    ORDER BY seq_id DESC
                     LIMIT ?
                     """,
                     (limit,),
@@ -596,16 +592,15 @@ class SqliteStorage(ChaosStorage):
 
             spans = [
                 OtelSpan(
-                    ring_id=int(r["ring_id"]),
+                    seq_id=str(r["seq_id"]),
                     trace_id=str(r["trace_id"]),
                     span_id=str(r["span_id"]),
-                    parent_span_id=str(r["parent_span_id"]) if r["parent_span_id"] else None,
+                    parent_span_id=str(r["parent_span_id"] or ""),
+                    name=str(r["name"]),
                     service_name=str(r["service_name"]),
-                    span_name=str(r["span_name"]),
-                    kind=cast(SpanKind, r["kind"]),
                     status_code=cast(SpanStatusCode, r["status_code"]),
-                    start_time_ns=int(r["start_time_ns"]),
-                    duration_ns=int(r["duration_ns"]),
+                    start_time_ns=str(r["start_time_ns"]),
+                    duration_ns=str(r["duration_ns"]),
                     attributes=json.loads(str(r["attributes"])),
                 )
                 for r in rows
@@ -695,34 +690,33 @@ class PostgresStorage(ChaosStorage):
     ) -> int:
         async with conn.cursor() as cur:
             for sp in spans:
-                clean_attrs = redact_attributes(sp.attributes)
+                clean_attrs = redact_attributes({"span.kind": sp.kind, **sp.attributes})
                 await cur.execute(
                     """
                     INSERT INTO otel_spans
-                      (trace_id, span_id, parent_span_id, service_name, span_name, kind,
-                       status_code, start_time_ns, duration_ns, attributes)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                      (trace_id, span_id, parent_span_id, name, service_name,
+                       status_code, attributes, start_time_ns, duration_ns)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                     ON CONFLICT (trace_id, span_id) DO NOTHING
                     """,
                     (
                         sp.trace_id,
                         sp.span_id,
-                        sp.parent_span_id,
-                        sp.service_name,
+                        sp.parent_span_id or "",
                         sp.span_name,
-                        sp.kind,
+                        sp.service_name,
                         sp.status_code,
+                        json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                         sp.start_time_ns,
                         sp.duration_ns,
-                        json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                     ),
                 )
-            offset_val = max(0, self.ring_buffer_max - 1)
+            offset_val = max(0, self.ring_buffer_max)
             await cur.execute(
                 """
                 DELETE FROM otel_spans
-                WHERE ring_id < (
-                  SELECT ring_id FROM otel_spans ORDER BY ring_id DESC OFFSET %s LIMIT 1
+                WHERE seq_id <= (
+                  SELECT seq_id FROM otel_spans ORDER BY seq_id DESC OFFSET %s LIMIT 1
                 )
                 """,
                 (offset_val,),
@@ -820,7 +814,7 @@ class PostgresStorage(ChaosStorage):
         if update_existing_run:
             await conn.execute(
                 """
-                UPDATE chaos_runs
+                UPDATE chaos_engine_runs
                 SET status = 'completed', polls_remaining = 0,
                     response_json = %s::jsonb, updated_at = NOW()
                 WHERE idempotency_key = %s
@@ -830,7 +824,7 @@ class PostgresStorage(ChaosStorage):
         else:
             await conn.execute(
                 """
-                INSERT INTO chaos_runs
+                INSERT INTO chaos_engine_runs
                   (idempotency_key, preset_id, status, polls_remaining, attempt,
                    trace_id, response_json)
                 VALUES (%s, %s, 'completed', 0, 1, %s, %s::jsonb)
@@ -859,7 +853,7 @@ class PostgresStorage(ChaosStorage):
             async with conn.cursor() as cur:
                 await cur.execute(
                     "SELECT preset_id, status, attempt, trace_id, response_json "
-                    "FROM chaos_runs WHERE idempotency_key = %s",
+                    "FROM chaos_engine_runs WHERE idempotency_key = %s",
                     (idempotency_key,),
                 )
                 existing = await cur.fetchone()
@@ -888,7 +882,7 @@ class PostgresStorage(ChaosStorage):
             if warmup_cycles > 0:
                 await conn.execute(
                     """
-                    INSERT INTO chaos_runs
+                    INSERT INTO chaos_engine_runs
                       (idempotency_key, preset_id, status, polls_remaining, attempt, trace_id)
                     VALUES (%s, %s, 'warming_up', %s, 1, %s)
                     """,
@@ -930,7 +924,7 @@ class PostgresStorage(ChaosStorage):
             async with conn.cursor() as cur:
                 await cur.execute(
                     "SELECT preset_id, status, polls_remaining, attempt, trace_id, "
-                    "response_json FROM chaos_runs WHERE idempotency_key = %s",
+                    "response_json FROM chaos_engine_runs WHERE idempotency_key = %s",
                     (idempotency_key,),
                 )
                 row = await cur.fetchone()
@@ -950,7 +944,7 @@ class PostgresStorage(ChaosStorage):
             if remaining > 0:
                 await conn.execute(
                     """
-                    UPDATE chaos_runs
+                    UPDATE chaos_engine_runs
                     SET polls_remaining = %s, attempt = %s, updated_at = NOW()
                     WHERE idempotency_key = %s
                     """,
@@ -996,11 +990,11 @@ class PostgresStorage(ChaosStorage):
             if trace_id:
                 await cur.execute(
                     """
-                    SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                           span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                    SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                           service_name, status_code, start_time_ns, duration_ns, attributes
                     FROM otel_spans
                     WHERE trace_id = %s
-                    ORDER BY start_time_ns ASC, ring_id ASC
+                    ORDER BY start_time_ns ASC, seq_id ASC
                     LIMIT %s
                     """,
                     (trace_id, limit),
@@ -1008,10 +1002,10 @@ class PostgresStorage(ChaosStorage):
             else:
                 await cur.execute(
                     """
-                    SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                           span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                    SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                           service_name, status_code, start_time_ns, duration_ns, attributes
                     FROM otel_spans
-                    ORDER BY ring_id DESC
+                    ORDER BY seq_id DESC
                     LIMIT %s
                     """,
                     (limit,),
@@ -1019,17 +1013,16 @@ class PostgresStorage(ChaosStorage):
             rows = await cur.fetchall()
         spans = [
             OtelSpan(
-                ring_id=int(r[0]),
+                seq_id=str(r[0]),
                 trace_id=str(r[1]),
                 span_id=str(r[2]),
-                parent_span_id=str(r[3]) if r[3] else None,
-                service_name=str(r[4]),
-                span_name=str(r[5]),
-                kind=cast(SpanKind, r[6]),
-                status_code=cast(SpanStatusCode, r[7]),
-                start_time_ns=int(r[8]),
-                duration_ns=int(r[9]),
-                attributes=r[10] if isinstance(r[10], dict) else json.loads(str(r[10])),
+                parent_span_id=str(r[3] or ""),
+                name=str(r[4]),
+                service_name=str(r[5]),
+                status_code=cast(SpanStatusCode, r[6]),
+                start_time_ns=str(r[7]),
+                duration_ns=str(r[8]),
+                attributes=r[9] if isinstance(r[9], dict) else json.loads(str(r[9])),
             )
             for r in rows
         ]
@@ -1117,34 +1110,33 @@ class NeonHttpStorage(ChaosStorage):
 
     async def _insert_spans_locked(self, spans: Sequence[SynthesizedSpan]) -> int:
         for sp in spans:
-            clean_attrs = redact_attributes(sp.attributes)
+            clean_attrs = redact_attributes({"span.kind": sp.kind, **sp.attributes})
             await self._query(
                 """
                 INSERT INTO otel_spans
-                  (trace_id, span_id, parent_span_id, service_name, span_name, kind,
-                   status_code, start_time_ns, duration_ns, attributes)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+                  (trace_id, span_id, parent_span_id, name, service_name,
+                   status_code, attributes, start_time_ns, duration_ns)
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
                 ON CONFLICT (trace_id, span_id) DO NOTHING
                 """,
                 (
                     sp.trace_id,
                     sp.span_id,
-                    sp.parent_span_id,
-                    sp.service_name,
+                    sp.parent_span_id or "",
                     sp.span_name,
-                    sp.kind,
+                    sp.service_name,
                     sp.status_code,
+                    json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                     sp.start_time_ns,
                     sp.duration_ns,
-                    json.dumps(clean_attrs, separators=(",", ":"), sort_keys=True),
                 ),
             )
-        offset_val = max(0, self.ring_buffer_max - 1)
+        offset_val = max(0, self.ring_buffer_max)
         await self._query(
             """
             DELETE FROM otel_spans
-            WHERE ring_id < (
-              SELECT ring_id FROM otel_spans ORDER BY ring_id DESC OFFSET $1 LIMIT 1
+            WHERE seq_id <= (
+              SELECT seq_id FROM otel_spans ORDER BY seq_id DESC OFFSET $1 LIMIT 1
             )
             """,
             (offset_val,),
@@ -1171,7 +1163,7 @@ class NeonHttpStorage(ChaosStorage):
         async with self._lock:
             rows = await self._query(
                 "SELECT preset_id, status, attempt, trace_id, response_json "
-                "FROM chaos_runs WHERE idempotency_key = $1",
+                "FROM chaos_engine_runs WHERE idempotency_key = $1",
                 (idempotency_key,),
             )
             if rows:
@@ -1201,7 +1193,7 @@ class NeonHttpStorage(ChaosStorage):
             if warmup_cycles > 0:
                 await self._query(
                     """
-                    INSERT INTO chaos_runs
+                    INSERT INTO chaos_engine_runs
                       (idempotency_key, preset_id, status, polls_remaining, attempt, trace_id)
                     VALUES ($1, $2, 'warming_up', $3, 1, $4)
                     """,
@@ -1282,7 +1274,7 @@ class NeonHttpStorage(ChaosStorage):
             )
             await self._query(
                 """
-                INSERT INTO chaos_runs
+                INSERT INTO chaos_engine_runs
                   (idempotency_key, preset_id, status, polls_remaining, attempt,
                    trace_id, response_json)
                 VALUES ($1, $2, 'completed', 0, 1, $3, $4::jsonb)
@@ -1306,7 +1298,7 @@ class NeonHttpStorage(ChaosStorage):
         async with self._lock:
             rows = await self._query(
                 "SELECT preset_id, status, polls_remaining, attempt, trace_id, response_json "
-                "FROM chaos_runs WHERE idempotency_key = $1",
+                "FROM chaos_engine_runs WHERE idempotency_key = $1",
                 (idempotency_key,),
             )
             if not rows:
@@ -1326,7 +1318,7 @@ class NeonHttpStorage(ChaosStorage):
             if remaining > 0:
                 await self._query(
                     """
-                    UPDATE chaos_runs
+                    UPDATE chaos_engine_runs
                     SET polls_remaining = $1, attempt = $2, updated_at = NOW()
                     WHERE idempotency_key = $3
                     """,
@@ -1408,7 +1400,7 @@ class NeonHttpStorage(ChaosStorage):
             )
             await self._query(
                 """
-                UPDATE chaos_runs
+                UPDATE chaos_engine_runs
                 SET status = 'completed', polls_remaining = 0,
                     response_json = $1::jsonb, updated_at = NOW()
                 WHERE idempotency_key = $2
@@ -1425,11 +1417,11 @@ class NeonHttpStorage(ChaosStorage):
         if trace_id:
             rows = await self._query(
                 """
-                SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                       span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                       service_name, status_code, start_time_ns, duration_ns, attributes
                 FROM otel_spans
                 WHERE trace_id = $1
-                ORDER BY start_time_ns ASC, ring_id ASC
+                ORDER BY start_time_ns ASC, seq_id ASC
                 LIMIT $2
                 """,
                 (trace_id, limit),
@@ -1437,26 +1429,25 @@ class NeonHttpStorage(ChaosStorage):
         else:
             rows = await self._query(
                 """
-                SELECT ring_id, trace_id, span_id, parent_span_id, service_name,
-                       span_name, kind, status_code, start_time_ns, duration_ns, attributes
+                SELECT seq_id, trace_id, span_id, parent_span_id, name,
+                       service_name, status_code, start_time_ns, duration_ns, attributes
                 FROM otel_spans
-                ORDER BY ring_id DESC
+                ORDER BY seq_id DESC
                 LIMIT $1
                 """,
                 (limit,),
             )
         spans = [
             OtelSpan(
-                ring_id=int(r["ring_id"]),
+                seq_id=str(r["seq_id"]),
                 trace_id=str(r["trace_id"]),
                 span_id=str(r["span_id"]),
-                parent_span_id=str(r["parent_span_id"]) if r["parent_span_id"] else None,
+                parent_span_id=str(r["parent_span_id"] or ""),
+                name=str(r["name"]),
                 service_name=str(r["service_name"]),
-                span_name=str(r["span_name"]),
-                kind=cast(SpanKind, r["kind"]),
                 status_code=cast(SpanStatusCode, r["status_code"]),
-                start_time_ns=int(r["start_time_ns"]),
-                duration_ns=int(r["duration_ns"]),
+                start_time_ns=str(r["start_time_ns"]),
+                duration_ns=str(r["duration_ns"]),
                 attributes=(
                     r["attributes"]
                     if isinstance(r["attributes"], dict)

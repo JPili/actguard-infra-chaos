@@ -32,6 +32,10 @@ spec:
           env:
             - name: MALLOC_ARENA_MAX
               value: {{ .Values.env.MALLOC_ARENA_MAX | quote }}
+            - name: GOMEMLIMIT
+              value: {{ .Values.env.GOMEMLIMIT | quote }}
+            - name: GOGC
+              value: {{ .Values.env.GOGC | quote }}
             - name: PYTHONDONTWRITEBYTECODE
               value: {{ .Values.env.PYTHONDONTWRITEBYTECODE | quote }}
             - name: RING_BUFFER_MAX
@@ -42,6 +46,10 @@ spec:
               value: {{ .Values.env.OTEL_SERVICE_NAME | quote }}
             - name: PORT
               value: {{ .Values.env.PORT | quote }}
+            - name: INTERNAL_PORT
+              value: {{ .Values.env.INTERNAL_PORT | quote }}
+            - name: VERILEDGER_GRPC_ADDR
+              value: {{ .Values.env.VERILEDGER_GRPC_ADDR | quote }}
             {{- if .Values.otelCollector.enabled }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ printf "http://%s:%d" (include "actguard.otelCollectorName" .) (int .Values.otelCollector.port) | quote }}

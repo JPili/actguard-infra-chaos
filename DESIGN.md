@@ -1,225 +1,210 @@
 ---
-name: ActGuard Chaos & Trace Console
-description: Industrial telemetry bench for deterministic chaos execution, 202 warm-up recovery, and W3C OTel trace verification
+name: ActGuard Chaos & W3C Trace Console
+description: Flight-test telemetry reduction sheet inherited from ActGuard (JPili/actguard) for deterministic exogenous chaos verification, 202 warm-up recovery, VeriLedger SHA-256 chain proofs, W3C OTel trace waterfalls, and self-host manifest inspection.
 colors:
-  cobalt-signal: "#0f62fe"
-  cobalt-signal-deep: "#0a4ad1"
-  cobalt-signal-wash: "#edf4ff"
-  cobalt-signal-border: "#adc9ff"
-  mineral-slate: "#111822"
-  mineral-slate-elevated: "#1b2534"
-  mineral-paper: "#f3f5f8"
-  instrument-white: "#ffffff"
-  rail-wash: "#e8edf4"
-  hover-tint: "#eef2f8"
-  code-tint: "#f8fafc"
-  hairline-rule: "#d0d7e2"
-  strong-rule: "#9aa6b8"
-  ink-primary: "#111822"
-  ink-secondary: "#414e62"
-  ink-muted: "#556277"
-  ink-on-dark: "#f3f5f8"
-  ink-on-dark-muted: "#aeb9ca"
-  emerald-pass: "#0d7a5f"
-  emerald-pass-ink: "#085c47"
-  emerald-pass-wash: "#ecf8f3"
-  amber-warmup: "#b45309"
-  amber-warmup-ink: "#8a3d05"
-  amber-warmup-wash: "#fef6e7"
-  crimson-fail: "#c81e1e"
-  crimson-fail-ink: "#991b1b"
-  crimson-fail-wash: "#fef1f1"
+  primary: "#1D4ED8"
+  primary-hover: "#1E40AF"
+  primary-tint: "#EFF6FF"
+  primary-border: "#BFDBFE"
+  ground: "#F4F5F7"
+  surface: "#FFFFFF"
+  instrument: "#ECEFF3"
+  surface-hover: "#F8FAFC"
+  obsidian: "#11161D"
+  obsidian-elevated: "#1A222D"
+  obsidian-border: "#2A3544"
+  hairline: "#D5DBE3"
+  hairline-strong: "#B8C2CF"
+  ink-primary: "#0F172A"
+  ink-secondary: "#475569"
+  ink-on-obsidian: "#F1F5F9"
+  ink-obsidian-secondary: "#94A3B8"
+  focus-on-dark: "#60A5FA"
+  verified-ink: "#15803D"
+  verified-bg: "#DCFCE7"
+  quarantine-ink: "#92400E"
+  quarantine-ring: "#B45309"
+  quarantine-bg: "#FFFBEB"
+  rejected-ink: "#B91C1C"
+  rejected-bg: "#FEE2E2"
+  inflight-ink: "#0369A1"
+  inflight-bg: "#E0F2FE"
 typography:
   headline:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1rem"
     fontWeight: 600
-    lineHeight: 1.25
-    letterSpacing: "-0.01em"
-  title:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "0.9375rem"
-    fontWeight: 600
-    lineHeight: 1.3
-    letterSpacing: "0em"
+    lineHeight: 1.4
+    letterSpacing: "-0.015em"
   body:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
   label:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 600
-    lineHeight: 1.3
-    letterSpacing: "0.02em"
+    lineHeight: 1.4
+    letterSpacing: "0em"
   mono:
-    fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
+    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "0.75rem"
-    fontWeight: 600
+    fontWeight: 500
     lineHeight: 1.45
     letterSpacing: "0em"
 rounded:
-  xs: "2px"
   sm: "4px"
+  md: "6px"
 spacing:
   xs: "4px"
   sm: "8px"
-  md: "16px"
-  lg: "24px"
-  xl: "32px"
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.cobalt-signal}"
-    textColor: "{colors.instrument-white}"
-    rounded: "{rounded.xs}"
-    padding: "9px 14px"
-  button-primary-hover:
-    backgroundColor: "{colors.cobalt-signal-deep}"
-  button-secondary:
-    backgroundColor: "{colors.instrument-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.xs}"
-    padding: "8px 12px"
-  input-field:
-    backgroundColor: "{colors.instrument-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.xs}"
-    padding: "7px 10px"
-  pane-surface:
-    backgroundColor: "{colors.instrument-white}"
-    textColor: "{colors.ink-primary}"
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.surface}"
+    typography: "{typography.body}"
     rounded: "{rounded.sm}"
+    padding: "0 12px"
+    height: "36px"
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+  button-secondary:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-primary}"
+    typography: "{typography.body}"
+    rounded: "{rounded.sm}"
+    padding: "0 12px"
+    height: "36px"
+  button-obsidian:
+    backgroundColor: "{colors.obsidian-elevated}"
+    textColor: "{colors.ink-on-obsidian}"
+    typography: "{typography.label}"
+    rounded: "{rounded.sm}"
+    padding: "0 12px"
+    height: "36px"
+  sheet-panel:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.md}"
     padding: "16px"
-  badge-pass:
-    backgroundColor: "{colors.emerald-pass-wash}"
-    textColor: "{colors.emerald-pass-ink}"
-    rounded: "{rounded.xs}"
-    padding: "2px 8px"
-  badge-warn:
-    backgroundColor: "{colors.amber-warmup-wash}"
-    textColor: "{colors.amber-warmup-ink}"
-    rounded: "{rounded.xs}"
-    padding: "2px 8px"
-  badge-fail:
-    backgroundColor: "{colors.crimson-fail-wash}"
-    textColor: "{colors.crimson-fail-ink}"
-    rounded: "{rounded.xs}"
-    padding: "2px 8px"
+  badge-quarantine:
+    backgroundColor: "{colors.quarantine-bg}"
+    textColor: "{colors.quarantine-ink}"
+    typography: "{typography.mono}"
+    rounded: "{rounded.sm}"
+    padding: "2px 7px"
 ---
 
-# Design System: ActGuard Chaos & Trace Console
+# Design System: ActGuard Chaos & W3C Trace Console
 
 ## Overview
 
-**Creative North Star: "The Industrial Telemetry Bench"**
+**Creative North Star: "The Flight-Test Telemetry Reduction Sheet" (Suite Inherited from `JPili/actguard`)**
 
-The ActGuard Chaos & Trace Console is built as a daylight-legible industrial telemetry instrument. Rather than dark-neon security theater or floating marketing cards, it pairs a deep mineral-slate utility shell with crisp white instrument panes on a cool mineral-paper canvas, separated strictly by 1px hairline rules. Every visual element earns its place by surfacing live wire-contract state: `202` cold-start recovery timers, exogenous oracle assertions, `veriledger.v1` SHA-256 chain hashes, W3C OTel span waterfalls, and self-hosting IaC manifests.
-
-The surface avoids kickers or eyebrows above headings, decorative section numbers, gradient typography, nested cards, and emoji icons. Color carries strict semantic responsibility: one primary signal accent drives active selection and execution, while emerald, amber, and crimson are reserved exclusively for deterministic pass, warm-up, and fault states.
+This console inherits the exact palette, self-hosted typography, architectural 1px hairlines, obsidian control rail, and verdict-only chroma rules from `JPili/actguard/DESIGN.md` so all consoles in the ActGuard suite ship as one cohesive engineering bench. Its specialized centerpiece binds 5-preset exogenous chaos execution directly to explicit `202` cold-start warm-up recovery, `veriledger.v1` SHA-256 hash-chain proof, nanosecond-aligned W3C OTel span waterfalls, and a 33-manifest self-host Helm/OpenTofu/Docker explorer.
 
 **Key Characteristics:**
-- Cool slate-mineral daylight workbench anchored by a dark mineral-slate utility header.
-- Zero drop shadows or elevated card stacks; structural clarity via 1px hairline borders and tonal rail washes.
-- System workhorse sans for controls and prose, paired strictly with `tabular-nums` monospace for trace IDs, nanosecond timings, SHA-256 hashes, and manifest payloads.
-- Immediate pre-hydrated baseline telemetry with inline drill-down inspection and zero modal interruptions.
+- High-legibility daylight engineering ground (`#F4F5F7`) paired with a single dark obsidian control rail (`#11161D`) for mode, quota, and active W3C `traceparent` context.
+- Architectural 1px hairline divisions (`#D5DBE3`) separating split workbench panes, assertion tables, and span timelines with zero nested cards.
+- Self-hosted `Inter` and `JetBrains Mono` via `@fontsource/*` plus `lucide-react` icons, ensuring zero external network requests under strict `connect-src 'self'` CSP.
+- Semantic state inks strictly scoped to boundary verdicts (`PASS`, `warming_up` / quarantine amber, `FAIL` / error span).
 
 ## Colors
 
-The palette is intentionally restrained: cool mineral neutrals provide high-contrast legibility (>= 4.5:1 across all body, label, and muted metadata text), Cobalt Signal marks primary actions and selected telemetry rows, and semantic pass/warn/fail hues indicate deterministic contract outcomes.
+The palette anchors functional clarity on neutral cool platinum and deep slate ink, reserving Steel Cobalt (`#1D4ED8`) for interactive focus and primary execution triggers, and chromatic state inks exclusively for verification verdicts.
 
 ### Primary
-- **Cobalt Signal** (`cobalt-signal`): Primary action fill ("Run Selected Preset"), active tab indicator, selected focus ring, and normal-path trace waterfall span bars.
-- **Cobalt Signal Deep** (`cobalt-signal-deep`): Hover state for primary buttons and interactive monospace preset identifiers on light surfaces.
+- **Steel Cobalt** (`primary`, `#1D4ED8`): Primary preset execution button, active trace waterfall bars, selected tabs, and keyboard focus rings on light surfaces.
+- **Deep Cobalt** (`primary-hover`, `#1E40AF`): Hover and active state for primary actions.
+- **Cobalt Wash** (`primary-tint`, `#EFF6FF`): Subtle selected-row wash on active presets and trace waterfall rows, framed by `#BFDBFE`.
 
 ### Neutral
-- **Mineral Slate** (`mineral-slate`): Top utility bar background anchoring the console shell.
-- **Mineral Paper** (`mineral-paper`): Outer workbench canvas behind split panes.
-- **Instrument White** (`instrument-white`): Primary workspace pane surface for preset rows, assertion tables, waterfall tracks, and code viewers.
-- **Rail Wash** (`rail-wash`): Pane headers, table headers, waterfall track gutters, and tab strip backing.
-- **Hairline Rule & Strong Rule** (`hairline-rule`, `strong-rule`): 1px structural dividers between panes, rows, and form inputs.
-- **Primary & Secondary Ink** (`ink-primary`, `ink-secondary`, `ink-muted`): High-contrast slate inks maintaining >= 4.5:1 contrast across white and rail-wash surfaces.
+- **Cool Platinum** (`ground`, `#F4F5F7`): Page canvas background separating sheet panels without heavy drop shadows.
+- **Calibration Paper** (`surface`, `#FFFFFF`): Work surface for preset rail, oracle assertion tables, span waterfall, and manifest viewer.
+- **Instrument Gray** (`instrument`, `#ECEFF3`): Sheet panel headers, secondary table headers, and waterfall bar tracks.
+- **Obsidian Rail** (`obsidian`, `#11161D`): Sticky top control bar anchoring product identity, execution mode selector, edge rate-limit readouts, active `traceparent`, and reset control.
+- **Architectural Hairline** (`hairline`, `#D5DBE3`): Universal 1px border framing panels, table rows, and manifest lists.
+- **Slate Ink** (`ink-primary` `#0F172A` / `ink-secondary` `#475569`): High-contrast primary copy and secondary metadata labels.
+
+### Semantic State Inks
+- **Verified Green** (`verified-ink` `#15803D` / `verified-bg` `#DCFCE7`): `PASS` oracle verdicts, unbroken `veriledger.v1` SHA-256 chain banners, and `OK` spans.
+- **Quarantine Amber** (`quarantine-ink` `#92400E` / `quarantine-ring` `#B45309` / `quarantine-bg` `#FFFBEB`): `202 Accepted` cold-start warm-up banners and active recovery countdown tracks.
+- **Fail-Closed Crimson** (`rejected-ink` `#B91C1C` / `rejected-bg` `#FEE2E2`): `FAIL` verdicts, `ERROR` trace spans, and defensive rejection states.
+- **In-Flight Cerulean** (`inflight-ink` `#0369A1` / `inflight-bg` `#E0F2FE`): `IDEMPOTENT REPLAY` and in-flight execution badges.
 
 ### Named Rules
-**The Semantic-Only Color Rule.** Emerald (`emerald-pass`), amber (`amber-warmup`), and crimson (`crimson-fail`) appear strictly on deterministic oracle verdicts, `202 warming_up` banners, `[REDACTED]` attribute badges, and `ERROR` trace spans; inactive controls never wear full-saturation status fills.
+**The Verdict-Only Chroma Rule.** Semantic green, amber, and crimson inks appear exclusively on state badges, `202` warm-up strips, SHA-256 verification banners, inline alerts, and error trace spans, never as decorative borders or marketing accents.
 
-**The Single-Signal Accent Rule.** Cobalt Signal is reserved for primary actions, active selections, focus outlines, and text selection highlights (`::selection`) so the operator's eye tracks state changes without visual competition.
+**The Obsidian Isolation Rule.** Dark surface tokens (`obsidian`, `obsidian-elevated`, `obsidian-border`) belong solely to the top global control bar so operators immediately distinguish global telemetry context from verification sheets.
 
 ## Typography
 
-**Display Font:** System UI sans (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`)
-**Body Font:** System UI sans (shared workhorse UI family for zero remote font requests and instant `<50ms` static paint)
-**Label/Mono Font:** System monospace (`ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`)
-
-**Character:** Compact, fixed-rem Operate-mode scale where headings rely on weight (`600`) and clear spatial separation rather than decorative display sizing or fluid clamps.
+**Display / Body Font:** Self-hosted `Inter` (`@fontsource/inter`, weights 400, 500, 600, 700)
+**Label / Telemetry Mono Font:** Self-hosted `JetBrains Mono` (`@fontsource/jetbrains-mono`, weights 400, 500, 600)
 
 ### Hierarchy
-- **Headline** (`600`, `1rem`, `1.25` line-height, `-0.01em` tracking): Top utility bar console title.
-- **Title** (`600`, `0.9375rem`, `1.3` line-height): Pane section headings (`Deterministic Chaos Presets`, `Exogenous Oracle Verdict`, `W3C OTel Trace Waterfall`, `Span Inspector`, `Self-Host Manifest & Chaos Artifact Explorer`).
-- **Body** (`400`, `0.875rem`, `1.5` line-height): Preset descriptions, banner status explanations, and table cells.
-- **Label** (`600`, `0.75rem`, `1.3` line-height, `0.02em` tracking): Input labels, table column headers, and metric cell labels.
-- **Mono** (`600`, `0.75rem`, `1.45` line-height, `tabular-nums`): `traceparent`, `trace_id`, `span_id`, `idempotency_key`, nanosecond durations, SHA-256 digests, and manifest code blocks.
+- **Headline** (weight 600, 1rem, line-height 1.4, -0.015em tracking): Top bar title and panel headings inside `.pane-header`.
+- **Body** (weight 400, 0.875rem, line-height 1.5): Preset descriptions, warm-up explanations, and assertion copy.
+- **Label** (weight 600, 0.75rem, line-height 1.4): Table column headers, form labels, and compact controls.
+- **Telemetry Mono** (weight 500, 0.75rem, line-height 1.45, `tabular-nums`): `trace_id`, `span_id`, `seq_id`, 64-bit `start_time_ns` / `duration_ns`, SHA-256 chain digests, and IaC manifest source code.
 
 ### Named Rules
-**The Tabular Measurement Rule.** Monospace typography with `font-variant-numeric: tabular-nums` is restricted to machine identifiers, timings, byte counts, and hashes; UI navigation, buttons, and prose stay in the system sans face.
+**The Zero-Kicker Rule.** Headings stand on their own without uppercase eyebrow labels or numbered section tags above them.
+
+**The Tabular Numerals Rule.** Every nanosecond timestamp, duration, sequence counter, byte count, and SHA-256 digest renders with `font-variant-numeric: tabular-nums`.
 
 ## Layout
 
-The console uses a full-width top utility band (`48px`+ compact bar) above a `1440px` max-width two-column split workbench (`336px` fixed left Preset Runner Rail + `minmax(0, 1fr)` fluid right telemetry stack) with `16px` (`--space-4`) structural gutters. Inside the right telemetry column, the `OracleVerdictBanner` sits above a `1.35fr / 1fr` split pairing the `TraceWaterfall` with the inline `SpanInspector`, followed by the full-width `ArtifactExplorer`.
+Centered `1440px` max-width workspace (`16px` desktop padding, `12px` mobile padding) pairing the full-width sticky obsidian control bar with a two-column split workbench (`336px` Preset Runner Rail + fluid right telemetry column) above the full-width Manifest & Artifact Explorer sheet:
 
-Below `1024px` (including `390px` mobile viewports), the workbench collapses cleanly to a single `minmax(0, 1fr)` column with `12px` gutters, `2x2` metric grids, stacked span timeline tracks, and internal horizontal scrolling strictly inside code blocks and assertion tables so `document.documentElement.scrollWidth <= clientWidth` holds at every breakpoint.
+1. **Obsidian Control Bar**: Brand mark, mode switcher (`Standalone Simulator` vs `Edge Worker API`), edge gate quota chips (`30/60s` global, `6/60s` IP), active `traceparent` chip, and Reset control.
+2. **Preset Runner Rail**: All 5 canonical deterministic chaos presets, `idempotency_key` input with random generator, `simulate_cold_start` toggle, primary Run + secondary Replay buttons, and live `veriledger.v1` head summary.
+3. **Warm-Up 202 Strip**: Conditional `role="status"` amber recovery banner polling `/api/readyz` (`edge_wake`) or `/api/chaos/runs/{key}` (`engine_warmup`) with `retry_after_ms: 3000` countdown and AbortController cancel.
+4. **Oracle Verdict & SHA-256 Chain Sheet**: Exogenous assertion table (`expected` vs `actual`) plus unbroken `veriledger.v1` `head_hash` / `prev_hash` strip.
+5. **W3C Trace Waterfall & Redacted Span Inspector**: `1.35fr / 1fr` split timeline (using `BigInt` nanosecond precision) and attribute inspector highlighting `[REDACTED]` header keys.
+6. **Self-Host Manifest & Chaos Artifact Explorer**: Tabbed read-only source viewer indexing synced Helm, GCP OpenTofu, AWS OpenTofu, Docker Sandbox, and Chaos Preset files.
 
 ## Elevation & Depth
 
-This system uses zero drop shadows (`box-shadow: none`). Depth and containment are conveyed purely through surface value shifts (`mineral-paper` canvas -> `instrument-white` panes -> `rail-wash` headers -> `code-tint` telemetry cells) bounded by crisp `1px solid` hairline rules (`hairline-rule`). Interactive focus uses a high-contrast `2px solid` Cobalt Signal outline with a `2px` offset (`:focus-visible`).
+Surfaces are flat by default and rely on background contrast (`#FFFFFF` over `#F4F5F7`) and `1px` `#D5DBE3` hairlines rather than ambient blur shadows.
+
+### Shadow Vocabulary
+- **Quarantine Ring** (`box-shadow: 0 0 0 2px #B45309`): Reserved strictly for high-visibility quarantine or active `202` warm-up state badges.
+- **Subtle Control Lift** (`box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05)`): Optional minimal lift on active controls.
 
 ### Named Rules
-**The Zero-Shadow Hairline Rule.** Panes never cast ambient or offset shadows and never nest bordered cards inside bordered cards; internal subdivisions use flush `1px` top/bottom row dividers.
+**The Flat-By-Default Rule.** Sheet panels and table cells carry zero ambient blur shadows at rest; separation comes strictly from 1px architectural hairlines.
 
 ## Shapes
 
-Instrument geometry favors crisp, rectilinear industrial corners: `2px` (`xs`) on buttons, inputs, status badges, progress tracks, and waterfall bars, and `4px` (`sm`) on outer workbench panes. Borders remain full four-sided `1px` strokes rather than one-sided accent stripes.
+Restrained architectural corners matching Repo 1: `4px` (`--radius-sm`) for buttons, badges, inputs, and status chips; `6px` (`--radius-md`) for outer sheet panels; and `0px` for internal flush preset rows, waterfall rows, and table dividers.
 
 ## Components
 
-Every interactive control implements default, hover, `:focus-visible`, active, and disabled states with a `150ms` ease transition and authored `14px–16px` inline SVGs (`1.75px` stroke).
-
 ### Buttons
-- **Shape:** Rectilinear (`2px` radius).
-- **Primary:** Cobalt Signal (`#0f62fe`) fill with white text (`9px 14px` padding), darkening to `#0a4ad1` on hover and dimming to `0.6` opacity when disabled during active polling.
-- **Secondary / Compact:** Instrument White fill with `1px` strong border (`#9aa6b8`) and `#111822` ink (`8px 12px` or `4px 10px` padding), shifting to `#eef2f8` on hover.
+- **Primary:** Steel Cobalt (`#1D4ED8`), pure white ink (`#FFFFFF`), `36px` min-height, `4px` radius, transitioning to `#1E40AF` on hover with a `2px` `#1D4ED8` focus ring.
+- **Secondary / Obsidian:** Paper background with `1px` `#B8C2CF` border on light surfaces; `#1A222D` background with `1px` `#2A3544` border and `#60A5FA` focus ring on the obsidian bar.
 
-### Chips
-- **Style:** `2px` radius rectangular badge (`2px 8px` padding, `0.6875rem` weight `600`) pairing tinted semantic washes (`emerald-pass-wash`, `amber-warmup-wash`, `crimson-fail-wash`, `cobalt-signal-wash`) with matching `1px` borders and `>= 4.5:1` ink.
-- **State:** `PASS` / `INTACT` in emerald, `202` / `[REDACTED]` in amber, `FAIL` / `ERROR` in crimson, and `IDEMPOTENT REPLAY` in cobalt signal.
+### Sheet Panels & Badges
+- **Panels:** `6px` radius, `1px` `#D5DBE3` full perimeter border, `#ECEFF3` instrument header band.
+- **Badges:** Monospace `0.75rem`, `2px 7px` padding, `4px` radius, full `1px` semantic border.
 
-### Cards / Containers
-- **Corner Style:** `4px` radius (`sm`) on top-level panes only.
-- **Background:** `instrument-white` body paired with `rail-wash` header band.
-- **Shadow Strategy:** Flat (`none`), separated by `1px` `hairline-rule`.
-- **Internal Padding:** `12px 16px` on headers, `16px` on body panels.
-
-### Inputs / Fields
-- **Style:** `1px` `strong-rule` border on `instrument-white`, `2px` radius, `7px 10px` padding, monospace text (`0.75rem`) for `idempotency_key`.
-- **Focus:** `2px solid` Cobalt Signal outline (`2px` offset) plus themed Cobalt Signal caret (`caret-color`) and selection highlight.
-
-### Navigation
-- **Style:** Top utility bar mode selector + flush underline tab strip (`border-bottom: 2px solid` Cobalt Signal on active tab) inside `ArtifactExplorer`.
-
-### Causality-Linked Trace Waterfall & Span Inspector
-- Each span row renders as a full-width accessible `<button role="option">` with parent-child indentation guides, proportional timeline bar positioned from `start_time_ns` and `duration_ns`, semantic error/ledger bar coloring, and inline side-by-side inspection showing scrubbed `[REDACTED]` headers alongside `veriledger.v1` hash linkage.
+### Signature Centerpiece: Causality-Linked Chaos & W3C Trace Bench
+- Binds 1-click preset execution, `202` cold-start recovery, exogenous oracle assertions, `veriledger.v1` SHA-256 chain hashes, `BigInt`-precise W3C span bars, and synced Helm/OpenTofu/Docker manifests in one verification bench.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** use `tabular-nums` monospace strictly on IDs, nanosecond timings, SHA-256 digests, and manifest code.
-- **Do** surface `202 warming_up` retry countdowns, target endpoints, and cancellation inline with `aria-live="polite"`.
-- **Do** maintain `min-width: 0` on all grid/flex containers and `overflow-x: auto` inside code/table wrappers to prevent horizontal page overflow at `390px`.
-- **Do** author consistent `1.75px`-stroke inline SVGs for every status or action icon.
+- **Do** self-host `Inter` and `JetBrains Mono` via `@fontsource` and draw all icons with `lucide-react` so zero external network requests fire under `connect-src 'self'` CSP.
+- **Do** parse and format 64-bit `seq_id`, `start_time_ns`, and `duration_ns` string fields exclusively with `BigInt` (`parseNsBigInt` / `formatDurationFromNs`).
+- **Do** preserve instant state transitions under `@media (prefers-reduced-motion: reduce)` and expose keyboard focus rings (`#1D4ED8` on light, `#60A5FA` on obsidian).
 
 ### Don't:
-- **Don't** add kickers, uppercase eyebrow labels above headings, or `01 / 02` section numbers.
-- **Don't** nest bordered cards inside other bordered cards or apply one-sided vertical accent stripes (`border-left: 3px solid ...`) on rounded boxes.
-- **Don't** import remote fonts (`fonts.googleapis.com`), gradient text fills, or Unicode emojis.
-- **Don't** block telemetry inspection behind modal dialogs or 60-second uninterruptible fetch spinners.
+- **Don't** render kickers/eyebrows above headings, hero-metric stat cards, nested cards inside sheet panels, or gradient typography.
+- **Don't** use one-sided `border-left` accent bars on rounded alert boxes; frame banners with a full 4-sided `1px` border.
+- **Don't** use emoji or raw Unicode glyphs in place of `lucide-react` icons, or introduce unaligned palette hexes diverging from `JPili/actguard/DESIGN.md`.

@@ -161,21 +161,41 @@ class ChaosRunResponse(BaseModel):
     spans_recorded: int = Field(ge=1)
 
 
-class OtelSpan(BaseModel):
-    """Single W3C OpenTelemetry span row stored in otel_spans ring buffer."""
+class ChaosFaultRequest(BaseModel):
+    """POST /chaos/fault payload matching Repo 1 (JPili/actguard) chaos_worker contract."""
+
+    model_config = ConfigDict(extra="allow")
+
+    preset: str = "unknown"
+    fault_mode: str = "midflight_lease_stall"
+    delay_ms: int = 10
+
+
+class ChaosFaultResponse(BaseModel):
+    """POST /chaos/fault response matching Repo 1 chaos_worker contract."""
 
     model_config = ConfigDict(extra="forbid")
 
-    ring_id: int = Field(ge=1)
+    injected: Literal[True] = True
+    preset: str
+    fault_mode: str
+    delay_ms: int = Field(ge=0, le=200)
+
+
+class OtelSpan(BaseModel):
+    """Single W3C OpenTelemetry span row aligned to Repo 1 actguard.proto & otel_spans DDL."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seq_id: Annotated[str, Field(pattern=r"^[1-9][0-9]*$")]
     trace_id: TraceIdStr
     span_id: SpanIdStr
-    parent_span_id: SpanIdStr | None
+    parent_span_id: Annotated[str, Field(pattern=r"^(|[0-9a-f]{16})$")] = ""
+    name: str = Field(min_length=1)
     service_name: str = Field(min_length=1)
-    span_name: str = Field(min_length=1)
-    kind: SpanKind
     status_code: SpanStatusCode
-    start_time_ns: int = Field(ge=0)
-    duration_ns: int = Field(ge=0)
+    start_time_ns: Annotated[str, Field(pattern=r"^[0-9]+$")]
+    duration_ns: Annotated[str, Field(pattern=r"^[0-9]+$")]
     attributes: dict[str, Any] = Field(default_factory=dict)
 
 

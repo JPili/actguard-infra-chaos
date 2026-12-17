@@ -23,7 +23,7 @@ class ExpectedAssertionSpec:
 class ExpectedSpanSpec:
     """Expected span template metadata from presets.v1.json."""
 
-    span_name: str
+    name: str
     service_name: str
     kind: SpanKind
     status_code: SpanStatusCode
@@ -68,7 +68,7 @@ def load_presets(presets_path: str | None = None) -> dict[str, PresetDefinition]
         )
         spans = tuple(
             ExpectedSpanSpec(
-                span_name=s["span_name"],
+                name=s["name"],
                 service_name=s["service_name"],
                 kind=cast(SpanKind, s["kind"]),
                 status_code=cast(SpanStatusCode, s["status_code"]),
