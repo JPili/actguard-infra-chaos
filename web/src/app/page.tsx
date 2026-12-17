@@ -6,7 +6,11 @@ import { OracleVerdictBanner } from "@/components/OracleVerdictBanner";
 import { PresetRunnerRail } from "@/components/PresetRunnerRail";
 import { SpanInspector } from "@/components/SpanInspector";
 import { TopUtilityBar } from "@/components/TopUtilityBar";
-import { TraceWaterfall } from "@/components/TraceWaterfall";
+import {
+  computeTraceTotalDurationNs,
+  formatDurationFromNs,
+  TraceWaterfall,
+} from "@/components/TraceWaterfall";
 import { WarmupBanner } from "@/components/WarmupBanner";
 import {
   buildTraceparent,
@@ -408,6 +412,7 @@ export default function ConsolePage() {
     runnerState.ledger.find(
       (ev) => ev.trace_id === (selectedSpan?.trace_id ?? activeRun.trace_id),
     ) ?? null;
+  const totalTraceDurationNs = computeTraceTotalDurationNs(activeSpans);
 
   return (
     <div className="console-shell" data-console-state={hookState}>
@@ -417,10 +422,12 @@ export default function ConsolePage() {
         onTransportModeChange={setTransportMode}
         ringCount={activeSpans.length}
         ledgerCount={runnerState.ledger.length}
+        status={runnerState.status}
+        chainIntact={runnerState.chainIntact}
         onResetBaseline={handleResetBaseline}
       />
 
-      <main id="main-console" className="workbench-container">
+      <main id="main-console" className="workspace">
         <PresetRunnerRail
           presets={PRESETS}
           selectedPresetId={selectedPresetId}
@@ -437,29 +444,44 @@ export default function ConsolePage() {
           onReplaySameKey={() => void runScenario(true)}
           ledger={runnerState.ledger}
           chainIntact={runnerState.chainIntact}
-        />
-
-        <div className="workbench-main">
+        >
           <WarmupBanner
             runnerState={runnerState}
             onCancel={handleCancel}
             onRetry={() => void runScenario(false)}
           />
+        </PresetRunnerRail>
 
-          <OracleVerdictBanner
-            run={activeRun}
-            chainIntact={runnerState.chainIntact}
-            totalLedgerEvents={runnerState.ledger.length}
-            onVerifyChain={() => void handleVerifyChain()}
-            verifyingChain={verifyingChain}
-          />
+        <OracleVerdictBanner
+          run={activeRun}
+          chainIntact={runnerState.chainIntact}
+          totalLedgerEvents={runnerState.ledger.length}
+          onVerifyChain={() => void handleVerifyChain()}
+          verifyingChain={verifyingChain}
+        />
 
-          <div className="trace-split-grid">
+        <section
+          className="sheet-panel"
+          aria-label="W3C OpenTelemetry Trace Waterfall and Redacted Span Inspector"
+        >
+          <div className="sheet-header">
+            <div className="sheet-header-group">
+              <h2 className="sheet-heading">
+                W3C Trace Waterfall &amp; Redacted Span Inspector
+              </h2>
+              <span className="badge">{activeSpans.length} spans</span>
+            </div>
+            <div className="telemetry-inline">
+              <span>Total: {formatDurationFromNs(totalTraceDurationNs)}</span>
+              <span>Ring: {activeSpans.length}/5000</span>
+            </div>
+          </div>
+
+          <div className="waterfall-layout">
             <TraceWaterfall
               spans={activeSpans}
               selectedSpanId={selectedSpan?.span_id ?? null}
               onSelectSpan={setSelectedSpanId}
-              ringTotal={activeSpans.length}
             />
 
             <SpanInspector
@@ -467,9 +489,9 @@ export default function ConsolePage() {
               linkedLedgerEvent={linkedLedgerEvent}
             />
           </div>
+        </section>
 
-          <ArtifactExplorer />
-        </div>
+        <ArtifactExplorer />
       </main>
     </div>
   );

@@ -2,12 +2,12 @@
 
 import React from "react";
 import type { OtelSpan } from "@/lib/contracts";
+import { BranchIcon } from "./Icons";
 
 interface TraceWaterfallProps {
   spans: OtelSpan[];
   selectedSpanId: string | null;
   onSelectSpan: (spanId: string) => void;
-  ringTotal: number;
 }
 
 export function parseNsBigInt(raw: string | number | undefined | null): bigint {
@@ -43,11 +43,26 @@ export function getSpanKind(span: OtelSpan): string {
   return typeof raw === "string" && raw.trim() ? raw : "INTERNAL";
 }
 
+export function computeTraceTotalDurationNs(spans: OtelSpan[]): bigint {
+  if (spans.length === 0) return 0n;
+  let minStartNs = parseNsBigInt(spans[0]!.start_time_ns);
+  let maxEndNs = minStartNs + parseNsBigInt(spans[0]!.duration_ns);
+
+  for (const span of spans) {
+    const st = parseNsBigInt(span.start_time_ns);
+    const en = st + parseNsBigInt(span.duration_ns);
+    if (st < minStartNs) minStartNs = st;
+    if (en > maxEndNs) maxEndNs = en;
+  }
+
+  const diffNs = maxEndNs - minStartNs;
+  return diffNs > 0n ? diffNs : 1n;
+}
+
 export function TraceWaterfall({
   spans,
   selectedSpanId,
   onSelectSpan,
-  ringTotal,
 }: TraceWaterfallProps) {
   const sorted = [...spans].sort((a, b) => {
     const sa = parseNsBigInt(a.start_time_ns);
@@ -61,7 +76,8 @@ export function TraceWaterfall({
     return 0;
   });
 
-  let minStartNs = sorted.length > 0 ? parseNsBigInt(sorted[0]!.start_time_ns) : 0n;
+  let minStartNs =
+    sorted.length > 0 ? parseNsBigInt(sorted[0]!.start_time_ns) : 0n;
   let maxEndNs =
     sorted.length > 0
       ? minStartNs + parseNsBigInt(sorted[0]!.duration_ns)
@@ -88,84 +104,72 @@ export function TraceWaterfall({
   }
 
   return (
-    <section
-      className="pane-surface"
-      aria-label="W3C OpenTelemetry Trace Waterfall"
+    <div
+      className="waterfall-timeline"
+      role="listbox"
+      aria-label="Trace Spans"
       data-testid="trace-waterfall"
     >
-      <div className="pane-header">
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <h2 className="pane-heading">W3C OTel Trace Waterfall</h2>
-          <span className="badge badge-neutral mono">
-            {sorted.length} spans
-          </span>
-        </div>
-        <span className="pane-submeta mono">
-          Total: {formatDurationFromNs(totalSpanNs)} · Ring: {ringTotal}/5000
-        </span>
-      </div>
+      {sorted.map((span) => {
+        const isSelected = span.span_id === selectedSpanId;
+        const depth = depthById.get(span.span_id) ?? 0;
+        const startNs = parseNsBigInt(span.start_time_ns);
+        const durNs = parseNsBigInt(span.duration_ns);
+        const offsetNs = startNs > minStartNs ? startNs - minStartNs : 0n;
+        const leftPct = Math.max(
+          0,
+          Math.min(96, Number((offsetNs * 10000n) / totalSpanNs) / 100),
+        );
+        const widthPct = Math.max(
+          2.5,
+          Math.min(100 - leftPct, Number((durNs * 10000n) / totalSpanNs) / 100),
+        );
 
-      <div className="waterfall-list" role="listbox" aria-label="Trace Spans">
-        {sorted.map((span) => {
-          const isSelected = span.span_id === selectedSpanId;
-          const depth = depthById.get(span.span_id) ?? 0;
-          const startNs = parseNsBigInt(span.start_time_ns);
-          const durNs = parseNsBigInt(span.duration_ns);
-          const offsetNs = startNs > minStartNs ? startNs - minStartNs : 0n;
-          const leftPct = Math.max(
-            0,
-            Math.min(96, Number((offsetNs * 10000n) / totalSpanNs) / 100),
-          );
-          const widthPct = Math.max(
-            2.5,
-            Math.min(100 - leftPct, Number((durNs * 10000n) / totalSpanNs) / 100),
-          );
+        const isError = span.status_code === "ERROR";
 
-          const isError = span.status_code === "ERROR";
-          const isLedger = span.service_name === "veriledger";
-
-          return (
-            <button
-              key={`${span.seq_id}-${span.span_id}`}
-              type="button"
-              role="option"
-              aria-selected={isSelected}
-              className={`waterfall-row${isSelected ? " is-selected" : ""}`}
-              onClick={() => onSelectSpan(span.span_id)}
-              data-testid={`span-row-${span.name}`}
+        return (
+          <button
+            key={`${span.seq_id}-${span.span_id}`}
+            type="button"
+            role="option"
+            aria-selected={isSelected}
+            className="waterfall-row"
+            onClick={() => onSelectSpan(span.span_id)}
+            data-testid={`span-row-${span.name}`}
+          >
+            <div
+              className="waterfall-name-cell"
+              style={{ paddingLeft: `${depth * 14}px` }}
             >
+              {depth > 0 && (
+                <span className="waterfall-branch-icon" aria-hidden="true">
+                  <BranchIcon size={12} />
+                </span>
+              )}
+              <div className="waterfall-span-meta">
+                <span className="waterfall-span-name">{span.name}</span>
+                <span className="waterfall-service mono">
+                  {span.service_name} · seq {span.seq_id}
+                </span>
+              </div>
+            </div>
+
+            <div className="waterfall-bar-track" aria-hidden="true">
               <div
-                className="waterfall-name-cell"
-                style={{ paddingLeft: `${depth * 14}px` }}
-              >
-                {depth > 0 && <span className="waterfall-indent" aria-hidden="true" />}
-                <div className="waterfall-span-meta">
-                  <span className="waterfall-span-name">{span.name}</span>
-                  <span className="waterfall-service mono">
-                    {span.service_name} · seq {span.seq_id}
-                  </span>
-                </div>
-              </div>
+                className={`waterfall-bar${isError ? " waterfall-bar--error" : ""}`}
+                style={{
+                  left: `${leftPct.toFixed(2)}%`,
+                  width: `${widthPct.toFixed(2)}%`,
+                }}
+              />
+            </div>
 
-              <div className="waterfall-track-cell" aria-hidden="true">
-                <div
-                  className={`waterfall-bar${
-                    isError ? " is-error" : isLedger ? " is-ledger" : ""
-                  }`}
-                  style={{
-                    left: `${leftPct.toFixed(2)}%`,
-                    width: `${widthPct.toFixed(2)}%`,
-                  }}
-                />
-              </div>
-
-              <div className="waterfall-duration">
-                {formatDurationFromNs(durNs)}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+            <div className="waterfall-duration">
+              {formatDurationFromNs(durNs)}
+            </div>
+          </button>
+        );
+      })}
+    </div>
   );
 }

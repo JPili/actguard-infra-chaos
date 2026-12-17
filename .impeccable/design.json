@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-17T00:50:00.000Z",
-  "title": "Design System: ActGuard Verification Console",
+  "generatedAt": "2026-12-17T14:40:00.000Z",
+  "title": "Design System: ActGuard Chaos & W3C Trace Console",
   "extensions": {
     "colorMeta": {
       "primary": {
@@ -74,7 +74,7 @@
     "typographyMeta": {
       "headline": {
         "displayName": "Panel Headline",
-        "purpose": "Sheet panel headers and section titles."
+        "purpose": "Top bar title, sheet panel headers, and section titles."
       },
       "body": {
         "displayName": "Body Sans",
@@ -86,14 +86,19 @@
       },
       "mono": {
         "displayName": "Telemetry Monospace",
-        "purpose": "IDs, nanosecond timestamps, currency cents, assertions, and CLI commands."
+        "purpose": "Preset IDs, traceparent, nanosecond timestamps, SHA-256 hashes, assertions, and IaC manifests."
       }
     },
     "shadows": [
       {
         "name": "quarantine-ring",
         "value": "0 0 0 2px #B45309",
-        "purpose": "Unmistakable amber quarantine ring on NEEDS_RECONCILIATION state badges."
+        "purpose": "Unmistakable amber quarantine ring on active HTTP 202 warm-up / quarantine state badges."
+      },
+      {
+        "name": "pressed-trigger-underline",
+        "value": "inset 0 -2px 0 0 #1D4ED8",
+        "purpose": "Active execution indicator applied inside flush chaos preset cells while running."
       },
       {
         "name": "subtle-control",
@@ -110,7 +115,7 @@
       {
         "name": "warmup-bar-step",
         "value": "200ms ease",
-        "purpose": "Smooth progress fill updates during 202 origin warm-up /healthz polling."
+        "purpose": "Smooth progress fill updates during 202 cold-start warm-up /api/readyz and /api/chaos/runs polling."
       }
     ],
     "breakpoints": [
@@ -123,77 +128,77 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Primary verification and state-mutation control.",
-      "html": "<button type=\"button\" class=\"ds-btn-primary\">Reconcile Commit</button>",
+      "description": "Primary deterministic chaos scenario execution control.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Run Selected Preset</button>",
       "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--color-primary, #1D4ED8); background-color: var(--color-primary, #1D4ED8); color: #FFFFFF; font-family: var(--font-sans, Inter, sans-serif); font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-btn-primary:hover { background-color: var(--color-primary-hover, #1E40AF); border-color: var(--color-primary-hover, #1E40AF); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-primary, #1D4ED8); outline-offset: 2px; }"
     },
     {
       "name": "Secondary Button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Neutral sheet action button for trace inspection and dismissals.",
-      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Fetch Full Trace</button>",
+      "description": "Neutral sheet action button for idempotent replays, key generation, chain verification, and manifest copying.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Replay Same Key (0 Double-Writes)</button>",
       "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--color-hairline-strong, #B8C2CF); background-color: var(--color-surface, #FFFFFF); color: var(--color-ink-primary, #0F172A); font-family: var(--font-sans, Inter, sans-serif); font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-btn-secondary:hover { background-color: var(--color-instrument, #ECEFF3); border-color: var(--color-ink-secondary, #475569); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--color-primary, #1D4ED8); outline-offset: 2px; }"
     },
     {
-      "name": "Sandbox Role Switcher",
-      "kind": "nav",
-      "refersTo": "button-obsidian",
-      "description": "Three-way radiogroup inside the obsidian control bar for zero-login RBAC testing.",
-      "html": "<div class=\"ds-role-switcher\" role=\"radiogroup\" aria-label=\"Sandbox role\"><button type=\"button\" role=\"radio\" aria-checked=\"false\" class=\"ds-role-option\">viewer</button><button type=\"button\" role=\"radio\" aria-checked=\"true\" class=\"ds-role-option\">operator</button><button type=\"button\" role=\"radio\" aria-checked=\"false\" class=\"ds-role-option\">approver</button></div>",
-      "css": ".ds-role-switcher { display: inline-flex; align-items: center; background-color: var(--color-obsidian-elevated, #1A222D); border: 1px solid var(--color-obsidian-border, #2A3544); border-radius: var(--radius-sm, 4px); padding: 2px; gap: 2px; } .ds-role-option { min-height: 32px; padding: 0 10px; border: none; border-radius: 3px; background: transparent; color: var(--color-ink-obsidian-secondary, #94A3B8); font-family: var(--font-mono, monospace); font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-role-option:hover { color: var(--color-ink-on-obsidian, #F1F5F9); } .ds-role-option[aria-checked=\"true\"] { background-color: var(--color-primary, #1D4ED8); color: #FFFFFF; } .ds-role-option:focus-visible { outline: 2px solid var(--color-focus-on-dark, #60A5FA); outline-offset: 2px; }"
+      "name": "Flush Chaos Preset Cell",
+      "kind": "custom",
+      "refersTo": "sheet-panel",
+      "description": "Flush architectural preset trigger cell with Pressed Trigger Underline while actively executing.",
+      "html": "<button type=\"button\" class=\"ds-preset-btn\" data-executing=\"true\"><span class=\"ds-preset-title\">Cold-Start 202 Wake &amp; Single-Flight Latch</span><span class=\"ds-preset-tag\">preset-cold-start-202</span></button>",
+      "css": ".ds-preset-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 16px; border: none; border-right: 1px solid var(--color-hairline, #D5DBE3); border-radius: 0; background-color: var(--color-primary-tint, #EFF6FF); box-shadow: inset 0 -2px 0 0 var(--color-primary, #1D4ED8); text-align: left; cursor: pointer; } .ds-preset-title { font-family: var(--font-sans, Inter, sans-serif); font-size: 0.8125rem; font-weight: 600; color: var(--color-ink-primary, #0F172A); } .ds-preset-tag { font-family: var(--font-mono, monospace); font-size: 0.75rem; color: var(--color-primary-hover, #1E40AF); }"
     },
     {
       "name": "Quarantine State Badge",
       "kind": "chip",
       "refersTo": "badge-quarantine",
-      "description": "High-visibility amber ring badge reserved for NEEDS_RECONCILIATION mid-flight crashes.",
-      "html": "<span class=\"ds-badge-quarantine\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/></svg><span>NEEDS_RECONCILIATION</span></span>",
+      "description": "High-visibility amber ring badge reserved for active HTTP 202 cold-start warm-up and quarantine states.",
+      "html": "<span class=\"ds-badge-quarantine\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/></svg><span>HTTP 202 · engine_warmup</span></span>",
       "css": ".ds-badge-quarantine { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--color-quarantine-ring, #B45309); background-color: var(--color-quarantine-bg, #FFFBEB); color: var(--color-quarantine-ink, #92400E); box-shadow: 0 0 0 2px var(--color-quarantine-ring, #B45309); font-family: var(--font-mono, monospace); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }"
     },
     {
       "name": "Telemetry Sheet Panel",
       "kind": "card",
       "refersTo": "sheet-panel",
-      "description": "Primary architectural container with instrument header and 1px hairline framing.",
-      "html": "<section class=\"ds-sheet-panel\"><div class=\"ds-sheet-header\"><h2 class=\"ds-sheet-title\">Exogenous Oracle Gate Matrix</h2></div><div class=\"ds-sheet-body\">Live SQL and HMAC boundary proofs</div></section>",
+      "description": "Primary full-width architectural container with instrument header and 1px hairline framing.",
+      "html": "<section class=\"ds-sheet-panel\"><div class=\"ds-sheet-header\"><h2 class=\"ds-sheet-title\">Exogenous Oracle Verdict</h2></div><div class=\"ds-sheet-body\">Deterministic expected-vs-actual assertions and veriledger.v1 SHA-256 proofs</div></section>",
       "css": ".ds-sheet-panel { background-color: var(--color-surface, #FFFFFF); border: 1px solid var(--color-hairline, #D5DBE3); border-radius: var(--radius-md, 6px); overflow: hidden; } .ds-sheet-header { padding: 12px 16px; background-color: var(--color-instrument, #ECEFF3); border-bottom: 1px solid var(--color-hairline, #D5DBE3); } .ds-sheet-title { margin: 0; font-family: var(--font-sans, Inter, sans-serif); font-size: 1rem; font-weight: 600; color: var(--color-ink-primary, #0F172A); } .ds-sheet-body { padding: 16px; font-family: var(--font-sans, Inter, sans-serif); font-size: 0.875rem; color: var(--color-ink-secondary, #475569); }"
     },
     {
-      "name": "Exogenous Oracle Gate Cell",
-      "kind": "custom",
-      "refersTo": "sheet-panel",
-      "description": "Flush boundary invariant cell displaying rule name, verdict chip, and boundary rule.",
-      "html": "<div class=\"ds-oracle-cell\"><div class=\"ds-oracle-top\"><span class=\"ds-oracle-key\">IDEMPOTENCY</span><span class=\"ds-badge-pass\">PASS</span></div><span class=\"ds-oracle-rule\">UNIQUE(idempotency_key) -> 1 created, N-1 deduplicated</span></div>",
-      "css": ".ds-oracle-cell { padding: 12px; background-color: var(--color-surface, #FFFFFF); border: 1px solid var(--color-hairline, #D5DBE3); display: flex; flex-direction: column; gap: 6px; max-width: 240px; } .ds-oracle-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .ds-oracle-key { font-family: var(--font-mono, monospace); font-size: 0.75rem; font-weight: 600; color: var(--color-ink-primary, #0F172A); } .ds-badge-pass { padding: 2px 7px; border-radius: 4px; border: 1px solid var(--color-verified-border, #86EFAC); background-color: var(--color-verified-bg, #DCFCE7); color: var(--color-verified-ink, #15803D); font-family: var(--font-mono, monospace); font-size: 0.75rem; font-weight: 600; } .ds-oracle-rule { font-family: var(--font-sans, Inter, sans-serif); font-size: 0.75rem; color: var(--color-ink-secondary, #475569); line-height: 1.35; }"
+      "name": "Artifact Explorer Tabs",
+      "kind": "nav",
+      "refersTo": "button-secondary",
+      "description": "WAI-ARIA tablist in the sheet header raising the active category tab onto calibration paper.",
+      "html": "<div class=\"ds-tab-bar\" role=\"tablist\" aria-label=\"Manifest Categories\"><button type=\"button\" role=\"tab\" aria-selected=\"true\" class=\"ds-tab-btn\">Helm Chart</button><button type=\"button\" role=\"tab\" aria-selected=\"false\" class=\"ds-tab-btn\">GCP OpenTofu</button><button type=\"button\" role=\"tab\" aria-selected=\"false\" class=\"ds-tab-btn\">Chaos Presets</button></div>",
+      "css": ".ds-tab-bar { display: flex; align-items: center; gap: 4px; } .ds-tab-btn { min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm, 4px); border: 1px solid transparent; background: transparent; color: var(--color-ink-secondary, #475569); font-family: var(--font-sans, Inter, sans-serif); font-size: 0.8125rem; font-weight: 500; cursor: pointer; } .ds-tab-btn[aria-selected=\"true\"] { background-color: var(--color-surface, #FFFFFF); color: var(--color-ink-primary, #0F172A); border-color: var(--color-hairline, #D5DBE3); font-weight: 600; }"
     },
     {
-      "name": "Monospace Trace Input",
+      "name": "Monospace Idempotency Input",
       "kind": "input",
       "refersTo": "button-secondary",
-      "description": "Compact monospace input field used for sandbox action creation and trace selection.",
-      "html": "<input class=\"ds-field-input\" type=\"text\" value=\"ch_sandbox_demo\" aria-label=\"Target Resource\" />",
+      "description": "Compact monospace input field used for deterministic idempotency_key submission and replay.",
+      "html": "<input class=\"ds-field-input\" type=\"text\" value=\"idem-http500-demo01\" aria-label=\"Idempotency Key\" />",
       "css": ".ds-field-input { min-height: 36px; padding: 0 10px; border: 1px solid var(--color-hairline-strong, #B8C2CF); border-radius: var(--radius-sm, 4px); background-color: var(--color-surface, #FFFFFF); color: var(--color-ink-primary, #0F172A); caret-color: var(--color-primary, #1D4ED8); font-family: var(--font-mono, monospace); font-size: 0.75rem; } .ds-field-input:focus-visible { outline: 2px solid var(--color-primary, #1D4ED8); outline-offset: 2px; }"
     }
   ],
   "narrative": {
     "northStar": "The Flight-Test Telemetry Reduction Sheet",
-    "overview": "ActGuard's console treats agentic side-effect safety as an engineering verification bench rather than a marketing dashboard. Every surface on the screen works like a calibrated telemetry reduction sheet: cool-platinum paper ground, crisp architectural hairlines, tabular monospace timestamps, and unmistakable semantic state inks reserved strictly for boundary verdicts.\n\nRather than decorative dark-mode glow, hero KPI cards, or floating nested containers, the interface prioritizes fast visual scanning and fail-closed clarity. Evaluators inspect live PostgreSQL lock and lease rows immediately, switch sandbox roles in the obsidian control rail, fire deterministic chaos falsification presets, and audit nanosecond-aligned W3C spans without leaving the sheet.",
+    "overview": "ActGuard's Chaos & W3C Trace Console inherits the exact palette, canonical :root CSS token schema, self-hosted typography, full-width architectural sheet stack, obsidian control rail, shadow vocabulary, and verdict-only chroma rules from JPili/actguard/DESIGN.md. Every surface on the screen works like a calibrated telemetry reduction sheet: cool-platinum paper ground, crisp architectural hairlines, tabular monospace timestamps, and unmistakable semantic state inks reserved strictly for boundary verdicts.\n\nRather than decorative dark-mode glow, hero KPI cards, left-sidebar splits, or floating nested containers, the interface prioritizes fast visual scanning and fail-closed clarity. Evaluators switch transport mode and inspect live rate-limit/ring/traceparent context in the obsidian control rail, fire any of 5 deterministic exogenous chaos presets with explicit 202 cold-start warm-up recovery, audit expected-vs-actual Oracle assertions and veriledger.v1 SHA-256 chain integrity, inspect nanosecond-aligned redacted W3C OTel spans, and browse all 33 synced Helm/OpenTofu/Docker manifests without leaving the sheet.",
     "keyCharacteristics": [
-      "High-legibility daylight engineering ground paired with a single dark obsidian control rail for global context and role switching.",
-      "Architectural 1px hairline divisions separating flush matrix cells, ledger tables, and span timelines with zero nested cards.",
-      "Self-hosted Inter and JetBrains Mono faces ensuring zero external network requests under strict connect-src 'self' CSP.",
-      "Semantic state inks strictly scoped to boundary verdicts (PASS, NEEDS_RECONCILIATION quarantine, FAIL / REJECTED)."
+      "High-legibility daylight engineering ground (#F4F5F7) paired with a single dark obsidian control rail (#11161D) for global transport mode, quota, ring/ledger counts, and active W3C traceparent context.",
+      "Architectural 1px hairline divisions (#D5DBE3) separating flush preset trigger cells, summary strips, assertion tables, and 1.45fr / 1fr span waterfall timelines with zero nested cards.",
+      "Self-hosted Inter and JetBrains Mono via @fontsource/* plus lucide-react icons, ensuring zero external network requests under strict connect-src 'self' CSP.",
+      "Semantic state inks strictly scoped to boundary verdicts (PASS, 202 warm-up quarantine amber, FAIL / ERROR spans, and IDEMPOTENT REPLAY cerulean)."
     ],
     "rules": [
       {
         "name": "The Verdict-Only Chroma Rule",
-        "body": "Semantic green, amber, and crimson inks appear exclusively on state badges, 202 warm-up strips, inline error/success alerts, and error trace spans, never as decorative card borders or background illustrations.",
+        "body": "Semantic green, amber, and crimson inks appear exclusively on state badges, 202 warm-up strips, inline error/success alerts, [REDACTED] values, and error trace spans, never as decorative card borders or background illustrations.",
         "section": "colors"
       },
       {
         "name": "The Obsidian Isolation Rule",
-        "body": "Dark surface tokens (obsidian, obsidian-elevated, obsidian-border) belong solely to the top global control bar so evaluators immediately distinguish global sandbox context from telemetry data sheets.",
+        "body": "Dark surface tokens (obsidian, obsidian-elevated, obsidian-border) belong solely to the top global control bar so evaluators immediately distinguish global execution context from telemetry data sheets.",
         "section": "colors"
       },
       {
@@ -203,7 +208,7 @@
       },
       {
         "name": "The Tabular Numerals Rule",
-        "body": "Every timestamp, duration, currency amount, attempt counter, and seq_id renders with font-variant-numeric: tabular-nums so columns align vertically during live state updates.",
+        "body": "Every timestamp, duration, attempt counter, rate-limit ratio, byte size, and seq_id renders with font-variant-numeric: tabular-nums so columns align vertically during live state updates.",
         "section": "typography"
       },
       {
@@ -214,13 +219,13 @@
     ],
     "dos": [
       "Do self-host Inter and JetBrains Mono via @fontsource so the static export emits zero external font requests under connect-src 'self'.",
-      "Do parse and format start_time_ns and duration_ns exclusively with BigInt so 64-bit nanosecond epoch timestamps retain full precision.",
-      "Do keep GET /api/snapshot strictly passive on initial mount and surface 202 warm-up progress via role=\"status\" when mutating a sleeping origin.",
+      "Do parse and format 64-bit seq_id, start_time_ns, and duration_ns exclusively with BigInt so nanosecond epoch timestamps retain full precision.",
+      "Do surface 202 cold-start warm-up progress via role=\"status\" with the Quarantine Ring badge and AbortController cancellation.",
       "Do preserve instant state transitions under @media (prefers-reduced-motion: reduce)."
     ],
     "donts": [
-      "Don't render kickers/eyebrows above headings, hero-metric stat cards, or nested cards inside sheet panels.",
-      "Don't use one-sided border-left accent bars on rounded alert boxes; always frame inline alerts with a full 4-sided 1px border.",
+      "Don't render kickers/eyebrows above headings, hero-metric stat cards, left-sidebar splits, or nested cards inside sheet panels.",
+      "Don't use one-sided border-left accent bars on alert boxes or CSS border hacks; always frame inline alerts with a full 4-sided 1px border and draw icons with lucide-react.",
       "Don't use emoji or raw Unicode glyphs in place of lucide-react icons, or leak pricing tables, commercial CTAs, or external portfolio links into the console."
     ]
   }

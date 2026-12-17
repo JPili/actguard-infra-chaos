@@ -19,6 +19,7 @@ interface PresetRunnerRailProps {
   onReplaySameKey: () => void;
   ledger: LedgerEvent[];
   chainIntact: boolean;
+  children?: React.ReactNode;
 }
 
 export function PresetRunnerRail({
@@ -35,19 +36,101 @@ export function PresetRunnerRail({
   onReplaySameKey,
   ledger,
   chainIntact,
+  children,
 }: PresetRunnerRailProps) {
   const isBusy = status === "requesting" || status === "warming_up";
   const latestEvent = ledger[ledger.length - 1] ?? null;
 
+  const handlePresetKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    if (
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowUp"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    const nextIdx = (index + delta + presets.length) % presets.length;
+    const nextPreset = presets[nextIdx];
+    if (nextPreset) {
+      onSelectPreset(nextPreset.preset_id);
+      const nextBtn = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+        `[data-testid="preset-item-${nextPreset.preset_id}"]`,
+      );
+      nextBtn?.focus();
+    }
+  };
+
   return (
-    <aside className="workbench-rail" aria-label="Chaos Preset Runner">
-      <div className="pane-header">
-        <h2 className="pane-heading">Deterministic Chaos Presets</h2>
-        <span className="pane-submeta tabular">{presets.length} scenarios</span>
+    <section className="sheet-panel" aria-label="Chaos Preset Runner">
+      <div className="sheet-header">
+        <div className="sheet-header-group">
+          <h2 className="sheet-heading">Deterministic Chaos Presets</h2>
+          <span className="sheet-subtitle tabular-nums">
+            {presets.length} scenarios
+          </span>
+        </div>
+
+        <div className="telemetry-inline" aria-label="VeriLedger Chain Summary">
+          <span>Ledger Events: {ledger.length}</span>
+          <span
+            className={`badge ${chainIntact ? "badge--pass" : "badge--fail"}`}
+          >
+            {chainIntact ? "INTACT" : "BROKEN"}
+          </span>
+          {latestEvent && (
+            <span title={latestEvent.event_hash}>
+              Head: {latestEvent.event_hash.slice(0, 18)}...
+            </span>
+          )}
+        </div>
       </div>
 
-      <div className="rail-controls">
-        <div>
+      <div
+        className="preset-grid"
+        role="radiogroup"
+        aria-label="Chaos Scenarios"
+      >
+        {presets.map((preset, index) => {
+          const isSelected = preset.preset_id === selectedPresetId;
+          const isExecuting = isSelected && isBusy;
+          return (
+            <button
+              key={preset.preset_id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              data-executing={isExecuting ? "true" : undefined}
+              className="preset-btn"
+              onClick={() => onSelectPreset(preset.preset_id)}
+              onKeyDown={(e) => handlePresetKeyDown(e, index)}
+              data-testid={`preset-item-${preset.preset_id}`}
+            >
+              <div className="preset-title-row">
+                <span className="preset-title">{preset.title}</span>
+                {isExecuting ? (
+                  <span className="preset-run-pill">Running</span>
+                ) : (
+                  <span className="badge">
+                    {preset.expected_spans.length} spans
+                  </span>
+                )}
+              </div>
+              <span className="preset-tag">{preset.preset_id}</span>
+              <span className="preset-desc">{preset.description}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="form-inline">
+        <div className="field-group field-group--key">
           <label className="field-label" htmlFor="idempotency-key-input">
             Idempotency Key
           </label>
@@ -55,7 +138,7 @@ export function PresetRunnerRail({
             <input
               id="idempotency-key-input"
               type="text"
-              className="text-input"
+              className="field-input"
               value={idempotencyKey}
               onChange={(e) => onIdempotencyKeyChange(e.target.value)}
               pattern="^[a-zA-Z0-9_-]{8,64}$"
@@ -64,7 +147,7 @@ export function PresetRunnerRail({
             />
             <button
               type="button"
-              className="btn-compact"
+              className="btn btn-compact"
               onClick={onGenerateNewKey}
               disabled={isBusy}
             >
@@ -73,7 +156,10 @@ export function PresetRunnerRail({
           </div>
         </div>
 
-        <label className="checkbox-row" htmlFor="simulate-cold-start-checkbox">
+        <label
+          className="checkbox-control"
+          htmlFor="simulate-cold-start-checkbox"
+        >
           <input
             id="simulate-cold-start-checkbox"
             type="checkbox"
@@ -84,77 +170,32 @@ export function PresetRunnerRail({
           <span>Simulate 202 Edge Wake / Engine Warm-Up</span>
         </label>
 
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={onRunPreset}
-          disabled={isBusy}
-          data-testid="run-preset-btn"
-        >
-          <PlayIcon size={14} />
-          {isBusy ? "Running Scenario..." : "Run Selected Preset"}
-        </button>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={onReplaySameKey}
-          disabled={isBusy}
-          data-testid="replay-preset-btn"
-        >
-          <ReplayIcon size={14} />
-          Replay Same Key (0 Double-Writes)
-        </button>
-      </div>
-
-      <div className="preset-list" role="radiogroup" aria-label="Chaos Scenarios">
-        {presets.map((preset) => {
-          const isSelected = preset.preset_id === selectedPresetId;
-          return (
-            <button
-              key={preset.preset_id}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              className={`preset-row${isSelected ? " is-selected" : ""}`}
-              onClick={() => onSelectPreset(preset.preset_id)}
-              data-testid={`preset-item-${preset.preset_id}`}
-            >
-              <div className="preset-row-top">
-                <span className="preset-id-label">{preset.preset_id}</span>
-                <span className="badge badge-neutral mono">
-                  {preset.expected_spans.length} spans
-                </span>
-              </div>
-              <div className="preset-title">{preset.title}</div>
-              <div className="preset-desc">{preset.description}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="rail-ledger-summary" aria-label="VeriLedger Chain Summary">
-        <div className="kv-line">
-          <span className="kv-key">Ledger Events</span>
-          <span className="kv-val mono">{ledger.length}</span>
-        </div>
-        <div className="kv-line">
-          <span className="kv-key">Chain Integrity</span>
-          <span
-            className={`badge ${chainIntact ? "badge-pass" : "badge-fail"}`}
+        <div className="action-controls">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onRunPreset}
+            disabled={isBusy}
+            data-testid="run-preset-btn"
           >
-            {chainIntact ? "INTACT" : "BROKEN"}
-          </span>
+            <PlayIcon size={14} />
+            {isBusy ? "Running Scenario..." : "Run Selected Preset"}
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            onClick={onReplaySameKey}
+            disabled={isBusy}
+            data-testid="replay-preset-btn"
+          >
+            <ReplayIcon size={14} />
+            Replay Same Key (0 Double-Writes)
+          </button>
         </div>
-        {latestEvent && (
-          <div className="kv-line">
-            <span className="kv-key">Head Hash</span>
-            <span className="kv-val mono" title={latestEvent.event_hash}>
-              {latestEvent.event_hash.slice(0, 18)}...
-            </span>
-          </div>
-        )}
       </div>
-    </aside>
+
+      {children}
+    </section>
   );
 }

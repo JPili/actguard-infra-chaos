@@ -15,8 +15,17 @@ export function WarmupBanner({
   onCancel,
   onRetry,
 }: WarmupBannerProps) {
-  const { status, phase, attempt, maxAttempts, retryAfterMs, remainingMs, traceId, idempotencyKey, error } =
-    runnerState;
+  const {
+    status,
+    phase,
+    attempt,
+    maxAttempts,
+    retryAfterMs,
+    remainingMs,
+    traceId,
+    idempotencyKey,
+    error,
+  } = runnerState;
 
   if (status === "idle" || status === "completed") {
     return null;
@@ -25,35 +34,45 @@ export function WarmupBanner({
   if (status === "error" || status === "cancelled") {
     const isError = status === "error";
     return (
-      <section
-        className={`warmup-banner ${isError ? "is-error" : "is-cancelled"}`}
-        role={isError ? "alert" : "status"}
-        aria-live="polite"
-        data-testid="warmup-banner"
-      >
-        <div className="warmup-top">
-          <div className="warmup-title-group">
-            <span className="warmup-heading-lock">
-              <AlertIcon size={16} />
-              <h2 className="warmup-title">
-                {isError ? "Chaos Request Failed" : "Warm-Up Polling Cancelled"}
-              </h2>
-            </span>
-            <span className={`badge ${isError ? "badge-fail" : "badge-neutral"}`}>
-              {isError ? "ERROR" : "CANCELLED"}
-            </span>
+      <div className="warmup-wrap">
+        <div
+          className={`inline-alert inline-alert--stack${
+            isError ? " inline-alert--error" : ""
+          }`}
+          role={isError ? "alert" : "status"}
+          aria-live="polite"
+          data-testid="warmup-banner"
+        >
+          <div className="warmup-row">
+            <div className="warmup-title-group">
+              <span className="warmup-heading-lock">
+                <AlertIcon size={16} />
+                <h3 className="warmup-title">
+                  {isError
+                    ? "Chaos Request Failed"
+                    : "Warm-Up Polling Cancelled"}
+                </h3>
+              </span>
+              <span className={`badge${isError ? " badge--fail" : ""}`}>
+                {isError ? "ERROR" : "CANCELLED"}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-compact"
+              onClick={onRetry}
+            >
+              Retry Request
+            </button>
           </div>
-          <button type="button" className="btn-compact" onClick={onRetry}>
-            Retry Request
-          </button>
+          <div className="warmup-details">
+            <span>{error ?? "Execution did not complete."}</span>
+            {idempotencyKey && (
+              <span className="mono">idempotency_key: {idempotencyKey}</span>
+            )}
+          </div>
         </div>
-        <div className="warmup-details">
-          <span>{error ?? "Execution did not complete."}</span>
-          {idempotencyKey && (
-            <span className="mono">idempotency_key: {idempotencyKey}</span>
-          )}
-        </div>
-      </section>
+      </div>
     );
   }
 
@@ -78,59 +97,66 @@ export function WarmupBanner({
       : `GET /api/chaos/runs/${idempotencyKey ?? "..."}`;
 
   return (
-    <section
-      className="warmup-banner"
-      role="status"
-      aria-live="polite"
-      data-testid="warmup-banner"
-    >
-      <div className="warmup-top">
-        <div className="warmup-title-group">
-          <span className="warmup-heading-lock">
-            <ClockIcon size={16} />
-            <h2 className="warmup-title">
-              {status === "requesting"
-                ? "Dispatching Chaos Request"
-                : "202 Accepted: Cold-Start Warm-Up In Progress"}
-            </h2>
-          </span>
-          <span className="badge badge-warn mono">
-            {status === "requesting" ? "POST /api/chaos/run" : `HTTP 202 · ${phase ?? "engine_warmup"}`}
-          </span>
+    <div className="warmup-wrap">
+      <div
+        className="warmup-strip"
+        role="status"
+        aria-live="polite"
+        data-testid="warmup-banner"
+      >
+        <div className="warmup-row">
+          <div className="warmup-title-group">
+            <span className="warmup-heading-lock">
+              <ClockIcon size={16} />
+              <h3 className="warmup-title">
+                {status === "requesting"
+                  ? "Dispatching Chaos Request"
+                  : "202 Accepted: Cold-Start Warm-Up In Progress"}
+              </h3>
+            </span>
+            {status === "requesting" ? (
+              <span className="badge badge--inflight">POST /api/chaos/run</span>
+            ) : (
+              <span className="badge badge--quarantine">
+                <AlertIcon size={12} />
+                <span>HTTP 202 · {phase ?? "engine_warmup"}</span>
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-compact"
+            onClick={onCancel}
+            data-testid="cancel-warmup-btn"
+          >
+            Cancel Poll
+          </button>
         </div>
 
-        <button
-          type="button"
-          className="btn-compact"
-          onClick={onCancel}
-          data-testid="cancel-warmup-btn"
+        <div className="warmup-details">
+          <span className="tabular-nums">
+            Attempt <strong>{Math.max(1, attempt)}</strong> / {maxAttempts}
+          </span>
+          <span className="mono">
+            retry_after_ms={retryAfterMs} (next poll in{" "}
+            {(Math.max(0, remainingMs) / 1000).toFixed(1)}s)
+          </span>
+          <span className="mono">Target: {pollRoute}</span>
+          {traceId && <span className="mono">trace_id: {traceId}</span>}
+        </div>
+
+        <div
+          className="warmup-track"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          aria-label="Warm-up retry progress"
         >
-          Cancel Poll
-        </button>
+          <div className="warmup-fill" style={{ width: `${pct}%` }} />
+        </div>
       </div>
-
-      <div className="warmup-details">
-        <span className="tabular">
-          Attempt <strong>{Math.max(1, attempt)}</strong> / {maxAttempts}
-        </span>
-        <span className="mono">
-          retry_after_ms={retryAfterMs} (next poll in{" "}
-          {(Math.max(0, remainingMs) / 1000).toFixed(1)}s)
-        </span>
-        <span className="mono">Target: {pollRoute}</span>
-        {traceId && <span className="mono">trace_id: {traceId}</span>}
-      </div>
-
-      <div
-        className="progress-track"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-        aria-label="Warm-up retry progress"
-      >
-        <div className="progress-fill" style={{ width: `${pct}%` }} />
-      </div>
-    </section>
+    </div>
   );
 }

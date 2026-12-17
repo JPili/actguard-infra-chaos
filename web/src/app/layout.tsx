@@ -12,6 +12,12 @@ export const metadata: Metadata = {
   title: "ActGuard Chaos & Trace Console",
   description:
     "Deterministic exogenous chaos runner, explicit 202 warm-up state machine, VeriLedger SHA-256 chain verifier, and W3C OTel Trace Waterfall console.",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "32x32" },
+    ],
+  },
 };
 
 export default function RootLayout({

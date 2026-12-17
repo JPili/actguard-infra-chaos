@@ -99,7 +99,9 @@ export function ArtifactExplorer() {
       : manifestIndex.manifests.filter((m) => m.category === activeTab);
 
   const selectedManifest =
-    tabItems.find((item) => item.public_path === selectedPath) ?? tabItems[0] ?? null;
+    tabItems.find((item) => item.public_path === selectedPath) ??
+    tabItems[0] ??
+    null;
 
   const displayedCode =
     activeTab === "presets"
@@ -117,7 +119,11 @@ export function ArtifactExplorer() {
       : selectedManifest?.source_path ?? "";
 
   const handleCopy = async () => {
-    if (!displayedCode || typeof navigator === "undefined" || !navigator.clipboard) {
+    if (
+      !displayedCode ||
+      typeof navigator === "undefined" ||
+      !navigator.clipboard
+    ) {
       return;
     }
     try {
@@ -129,45 +135,79 @@ export function ArtifactExplorer() {
     }
   };
 
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + TABS.length) % TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = TABS.length - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = TABS[nextIndex]!;
+    setActiveTab(nextTab.id);
+    const nextBtn = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+      `[data-testid="artifact-tab-${nextTab.id}"]`,
+    );
+    nextBtn?.focus();
+  };
+
   return (
     <section
-      className="pane-surface"
+      className="sheet-panel"
       aria-label="Infrastructure Manifest and Chaos Artifact Explorer"
       data-testid="artifact-explorer"
     >
-      <div className="pane-header">
-        <h2 className="pane-heading">
-          Self-Host Manifest &amp; Chaos Artifact Explorer
-        </h2>
-        <span className="pane-submeta mono">
-          {manifestIndex.total} synced manifests · 5 preset specs
-        </span>
-      </div>
+      <div className="sheet-header">
+        <div className="sheet-header-group">
+          <h2 className="sheet-heading">
+            Self-Host Manifest &amp; Chaos Artifact Explorer
+          </h2>
+          <span className="sheet-subtitle mono">
+            {manifestIndex.total} synced manifests · 5 preset specs
+          </span>
+        </div>
 
-      <div className="tab-strip" role="tablist" aria-label="Manifest Categories">
-        {TABS.map((tab) => {
-          const isActive = tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`tab-btn${isActive ? " is-active" : ""}`}
-              onClick={() => setActiveTab(tab.id)}
-              data-testid={`artifact-tab-${tab.id}`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+        <div
+          className="tab-bar"
+          role="tablist"
+          aria-label="Manifest Categories"
+        >
+          {TABS.map((tab, index) => {
+            const isActive = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
+                className="tab-btn"
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                data-testid={`artifact-tab-${tab.id}`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="artifact-body">
         <div className="artifact-file-list" aria-label="Artifact Files">
           {activeTab === "presets" ? (
-            <div className="artifact-file-btn is-active">
-              <span className="preset-id-label">contracts/presets.v1.json</span>
+            <div className="artifact-file-btn is-active" aria-current="true">
+              <span className="preset-tag">contracts/presets.v1.json</span>
               <span className="waterfall-service">
                 5 canonical non-LLM chaos/eval specs
               </span>
@@ -179,10 +219,11 @@ export function ArtifactExplorer() {
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isSelected ? "true" : undefined}
                   className={`artifact-file-btn${isSelected ? " is-active" : ""}`}
                   onClick={() => setSelectedPath(item.public_path)}
                 >
-                  <span className="preset-id-label">{item.source_path}</span>
+                  <span className="preset-tag">{item.source_path}</span>
                   <span className="waterfall-service mono">
                     {item.bytes} B · sha256:{item.sha256.slice(0, 12)}
                   </span>
@@ -194,10 +235,12 @@ export function ArtifactExplorer() {
 
         <div className="artifact-viewer">
           <div className="artifact-viewer-bar">
-            <span className="mono" style={{ fontSize: "0.75rem", fontWeight: 600 }}>
-              {copyTargetKey}
-            </span>
-            <button type="button" className="btn-compact" onClick={handleCopy}>
+            <span className="artifact-path-label">{copyTargetKey}</span>
+            <button
+              type="button"
+              className="btn btn-compact"
+              onClick={handleCopy}
+            >
               <CopyIcon size={13} />
               {copiedPath === copyTargetKey ? "Copied" : "Copy Source"}
             </button>
