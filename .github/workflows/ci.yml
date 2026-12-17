@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PYTHONDONTWRITEBYTECODE: "1"
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
@@ -32,8 +36,14 @@ jobs:
 
       - name: Verify zero grpcio dependency
         run: |
-          ! grep -qi 'grpcio' services/chaos-engine/pyproject.toml
-          ! python3 -B -m pip list | grep -qi 'grpcio'
+          if grep -qi 'grpcio' services/chaos-engine/pyproject.toml; then
+            echo "ERROR: grpcio found in pyproject.toml"
+            exit 1
+          fi
+          if python3 -B -m pip list | grep -qi 'grpcio'; then
+            echo "ERROR: grpcio found in installed packages"
+            exit 1
+          fi
 
       - name: Run pytest
         run: python3 -B -m pytest services/chaos-engine/tests -v
@@ -72,7 +82,9 @@ jobs:
           npx vitest run
           npm run build
           if [ ! -x /usr/bin/google-chrome ]; then
-            sudo apt-get update && sudo apt-get install -y chromium-browser || npx playwright install chromium
+            if ! (sudo apt-get update && sudo apt-get install -y chromium-browser); then
+              npx playwright install chromium
+            fi
           fi
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npx playwright test
 
@@ -187,6 +199,7 @@ jobs:
   container-soak:
     name: Multi-Stage Docker Build, Trivy Scan & 512MB / 0.1 vCPU Soak
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -293,6 +306,7 @@ jobs:
   kind-chaos:
     name: 3-Node Kind Pod-Kill Chaos & VeriLedger Chain Proof
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -337,14 +351,29 @@ jobs:
           ORIGIN_SECRET=$(kubectl get secret actguard-origin -o jsonpath='{.data.ORIGIN_SECRET}' 2>/dev/null | base64 -d || echo "dev-origin-secret-actguard")
           export ORIGIN_SECRET
 
-          for _ in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
+          WORKER_IP=$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+          BASE_URL=""
+          for _ in $(seq 1 15); do
+            if [ -n "${WORKER_IP}" ] && curl -fsS --connect-timeout 2 --max-time 4 "http://${WORKER_IP}:30080/healthz" >/dev/null; then
+              BASE_URL="http://${WORKER_IP}:30080"
+              break
+            fi
+            if curl -fsS --connect-timeout 2 --max-time 4 "http://127.0.0.1:8000/healthz" >/dev/null; then
+              BASE_URL="http://127.0.0.1:8000"
               break
             fi
             sleep 1
           done
+          if [ -z "${BASE_URL}" ]; then
+            echo "ERROR: actguard NodePort unreachable on ${WORKER_IP}:30080 and 127.0.0.1:8000"
+            kubectl get nodes,svc,endpoints,pods -o wide
+            kubectl logs -l app.kubernetes.io/name=actguard --tail=30 || true
+            exit 1
+          fi
+          export BASE_URL
+          echo "=== Verified live kind Service endpoint: ${BASE_URL} ==="
 
-          k6 run -e BASE_URL=http://127.0.0.1:8000 -e ORIGIN_SECRET="${ORIGIN_SECRET}" -e DURATION=20s benchmarks/k6-kind-pod-kill.js &
+          k6 run -e BASE_URL="${BASE_URL}" -e ORIGIN_SECRET="${ORIGIN_SECRET}" -e DURATION=20s benchmarks/k6-kind-pod-kill.js &
           K6_PID=$!
 
           sleep 8
@@ -354,7 +383,7 @@ jobs:
           wait "${K6_PID}"
 
           kubectl rollout status deployment/actguard --timeout=120s
-          curl -fsS -H "X-Origin-Secret: ${ORIGIN_SECRET}" "http://127.0.0.1:8000/v1/ledger?limit=2000" -o /tmp/kind-ledger.json
+          curl -fsS --connect-timeout 3 --max-time 10 -H "X-Origin-Secret: ${ORIGIN_SECRET}" "${BASE_URL}/v1/ledger?limit=2000" -o /tmp/kind-ledger.json
           /usr/local/bin/veriledger-verify /tmp/kind-ledger.json
 
           python3 -B - <<'PY'
@@ -362,9 +391,10 @@ jobs:
           import urllib.request
           import os
 
+          base_url = os.environ["BASE_URL"]
           secret = os.environ.get("ORIGIN_SECRET", "dev-origin-secret-actguard")
           req = urllib.request.Request(
-              "http://127.0.0.1:8000/v1/ledger/verify",
+              f"{base_url}/v1/ledger/verify",
               headers={"X-Origin-Secret": secret},
           )
           with urllib.request.urlopen(req, timeout=10) as resp:
@@ -398,5 +428,8 @@ jobs:
             echo "ERROR: Found $count bytecode artifacts"
             exit 1
           fi
-          ! grep -riE 'p''msc|statutory''telemetry|jpili\.github\.''io|resume\.''html|up''work|contra\.''com|online''jobs' . \
-            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=out
+          if grep -riE 'p''msc|statutory''telemetry|jpili\.github\.''io|resume\.''html|up''work|contra\.''com|online''jobs' . \
+            --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.next --exclude-dir=out; then
+            echo "ERROR: Forbidden OPSEC marker found"
+            exit 1
+          fi

@@ -39,8 +39,10 @@ RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* && \
     pip install --no-cache-dir --no-compile --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir --no-compile -e /app/services/chaos-engine && \
+    pip install --no-cache-dir --no-compile /app/services/chaos-engine && \
     ! pip list | grep -qi grpcio && \
+    pip uninstall -y pip setuptools wheel && \
+    rm -rf /usr/local/lib/python3.12/ensurepip /root/.cache && \
     groupadd -g 10001 actguard && \
     useradd -u 10001 -g 10001 -m -s /sbin/nologin actguard && \
     chown -R 10001:10001 /app

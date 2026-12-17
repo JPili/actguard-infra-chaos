@@ -17,6 +17,7 @@ http.setResponseCallback(http.expectedStatuses(200, 202));
 export const options = {
   vus: Number(__ENV.VUS || 3),
   duration: __ENV.DURATION || "30s",
+  gracefulStop: "5s",
   thresholds: {
     http_req_failed: ["rate<0.15"],
   },
@@ -35,13 +36,19 @@ export default function () {
     target_mode: "standalone_simulator",
   });
 
-  const first = http.post(`${BASE_URL}/v1/chaos/run`, payload, { headers });
+  const first = http.post(`${BASE_URL}/v1/chaos/run`, payload, {
+    headers,
+    timeout: "5s",
+  });
   check(first, {
     "first run 200 or 202": (r) => r.status === 200 || r.status === 202,
   });
 
   if (first.status === 200) {
-    const replay = http.post(`${BASE_URL}/v1/chaos/run`, payload, { headers });
+    const replay = http.post(`${BASE_URL}/v1/chaos/run`, payload, {
+      headers,
+      timeout: "5s",
+    });
     check(replay, {
       "replay 200": (r) => r.status === 200,
       "replay marks idempotent_replay=true": (r) => r.json("idempotent_replay") === true,
@@ -54,6 +61,7 @@ export default function () {
 export function teardown() {
   const verify = http.get(`${BASE_URL}/v1/ledger/verify`, {
     headers: { "X-Origin-Secret": ORIGIN_SECRET },
+    timeout: "5s",
   });
   check(verify, {
     "kind teardown verify 200": (r) => r.status === 200,
