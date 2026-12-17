@@ -51,6 +51,7 @@ def test_contracts_json_valid_and_synced() -> None:
 
     # Verify SQL DDL matches Repo 1 canonical otel_spans / outbox_events / chaos_runs schemas
     assert "CREATE TABLE IF NOT EXISTS otel_spans" in sql_text
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS uq_otel_spans_trace_span" in sql_text
     assert "CREATE TABLE IF NOT EXISTS outbox_events" in sql_text
     assert "CREATE TABLE IF NOT EXISTS chaos_runs" in sql_text
     assert "CREATE TABLE IF NOT EXISTS chaos_engine_runs" in sql_text

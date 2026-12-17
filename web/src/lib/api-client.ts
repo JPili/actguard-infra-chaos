@@ -449,6 +449,55 @@ export async function executeChaosRun(
   }
 }
 
+export interface LiveSnapshotResponse {
+  schema: "actguard.v1";
+  source: "neon_http" | "upstream";
+  spans: SpansListResponse;
+  ledger: LedgerListResponse;
+}
+
+export type LiveSnapshotOutcome =
+  | { kind: "ok"; snapshot: LiveSnapshotResponse }
+  | { kind: "warming_up"; warmup: WarmupAcceptedResponse }
+  | { kind: "error"; message: string };
+
+export async function fetchLiveSnapshot(
+  options: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+    perHopTimeoutMs?: number;
+  } = {},
+): Promise<LiveSnapshotOutcome> {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.perHopTimeoutMs ?? PER_HOP_TIMEOUT_MS;
+  try {
+    const resp = await fetchHop(
+      fetchImpl,
+      `${baseUrl}/api/snapshot?limit=100`,
+      { method: "GET", headers: { accept: "application/json" } },
+      timeoutMs,
+      options.signal,
+    );
+    if (resp.status === 202) {
+      const warmup = (await resp.json()) as WarmupAcceptedResponse;
+      return { kind: "warming_up", warmup };
+    }
+    if (!resp.ok) {
+      const errPayload = await resp.json().catch(() => null);
+      return { kind: "error", message: parseErrorMessage(errPayload, resp.status) };
+    }
+    const snapshot = (await resp.json()) as LiveSnapshotResponse;
+    return { kind: "ok", snapshot };
+  } catch (err) {
+    return {
+      kind: "error",
+      message: err instanceof Error ? err.message : "Failed to load live snapshot",
+    };
+  }
+}
+
 export async function verifyLedgerChain(
   baseUrl = "",
   fetchImpl: typeof fetch = globalThis.fetch,

@@ -88,8 +88,8 @@ jobs:
           fi
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npx playwright test
 
-  impeccable-verify:
-    name: Verify Impeccable Design System Artifacts
+  design-system-verify:
+    name: Verify Docs, Design System & Edge Config Hygiene
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,26 +98,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyYAML
-        run: python3 -B -m pip install --no-cache-dir pyyaml
-
-      - name: Validate PRODUCT.md, DESIGN.md, and .impeccable/*
+      - name: Validate PRODUCT.md, DESIGN.md & edge/wrangler.jsonc hygiene
         run: |
           python3 -B - <<'PY'
           import json
           import pathlib
-          import yaml
 
           root = pathlib.Path(".")
           product = (root / "PRODUCT.md").read_text(encoding="utf-8")
-          assert "<!-- impeccable:product-schema 1 -->" in product, "Missing product-schema marker"
+          design = (root / "DESIGN.md").read_text(encoding="utf-8")
 
-          design_raw = (root / "DESIGN.md").read_text(encoding="utf-8")
-          assert design_raw.startswith("---\n"), "DESIGN.md missing YAML frontmatter"
-          _, fm_text, body = design_raw.split("---\n", 2)
-          fm = yaml.safe_load(fm_text)
-          for key in ("colors", "typography", "rounded", "spacing", "components"):
-              assert key in fm, f"DESIGN.md frontmatter missing {key}"
+          assert "<!--" not in product, "Unexpected HTML schema marker in PRODUCT.md"
+          assert not design.startswith("---\n"), "Unexpected YAML frontmatter in DESIGN.md"
+
           for section in (
               "## Overview",
               "## Colors",
@@ -128,17 +121,20 @@ jobs:
               "## Components",
               "## Do's and Don'ts",
           ):
-              assert section in body, f"DESIGN.md missing section: {section}"
+              assert section in design, f"DESIGN.md missing section: {section}"
 
-          cfg = json.loads((root / ".impeccable/config.json").read_text(encoding="utf-8"))
-          assert cfg.get("buildPath") == "code"
-
-          surface = (root / ".impeccable/surfaces/console.md").read_text(encoding="utf-8")
-          assert "Operate" in surface and "## Direction contract" in surface
-
-          design_json = json.loads((root / ".impeccable/design.json").read_text(encoding="utf-8"))
-          assert design_json.get("schemaVersion") == 2
-          print("impeccable-verify: PASS")
+          wrangler_lines = [
+              line
+              for line in (root / "edge/wrangler.jsonc").read_text(encoding="utf-8").splitlines()
+              if not line.lstrip().startswith("//")
+          ]
+          wrangler = json.loads("\n".join(wrangler_lines))
+          assert "crons" not in wrangler.get("triggers", {}), "Duplicate cron found in edge/wrangler.jsonc"
+          engine_var = str(wrangler.get("vars", {}).get("ENGINE_BASE_URL", ""))
+          assert "127.0.0.1" not in engine_var and "localhost" not in engine_var, (
+              f"Loopback ENGINE_BASE_URL in wrangler.jsonc: {engine_var}"
+          )
+          print("design-system-verify: PASS")
           PY
 
   iac-validate:
@@ -203,8 +199,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build consolidated multi-stage container
-        run: docker build -f docker/Dockerfile -t actguard-chaos:ci .
+      - name: Build self-contained multi-stage container (standalone-ci target)
+        run: docker build --target standalone-ci -f docker/Dockerfile -t actguard-chaos:ci .
 
       - name: Run Rust unit tests in rust:1-slim
         run: |
@@ -324,9 +320,9 @@ jobs:
         run: |
           curl -fsSL https://github.com/grafana/k6/releases/download/v0.55.0/k6-v0.55.0-linux-amd64.tar.gz | tar -xz --strip-components=1 -C /usr/local/bin k6-v0.55.0-linux-amd64/k6
 
-      - name: Build and load actguard-chaos image into 3-node kind cluster
+      - name: Build and load actguard-chaos image into 3-node kind cluster (standalone-ci target)
         run: |
-          docker build -f docker/Dockerfile -t actguard-chaos:ci .
+          docker build --target standalone-ci -f docker/Dockerfile -t actguard-chaos:ci .
           kind load docker-image actguard-chaos:ci --name actguard-chaos
           docker create --name tmp-verifier actguard-chaos:ci
           docker cp tmp-verifier:/usr/local/bin/veriledger-verify /usr/local/bin/veriledger-verify
@@ -379,6 +375,10 @@ jobs:
 
           sleep 8
           POD_TO_KILL=$(kubectl get pods -l app.kubernetes.io/name=actguard -o jsonpath='{.items[-1].metadata.name}')
+          if [ -z "${POD_TO_KILL}" ]; then
+            echo "ERROR: No actguard pod found to kill during kind-chaos"
+            exit 1
+          fi
           echo "=== Injecting live pod kill mid-load: ${POD_TO_KILL} ==="
           kubectl delete pod "${POD_TO_KILL}" --force=false --wait=false
           wait "${K6_PID}"
@@ -418,7 +418,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

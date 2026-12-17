@@ -34,13 +34,17 @@
       "new_sqlite_classes": ["GlobalGateDO"]
     }
   ],
-  "triggers": {
-    "crons": ["0 */12 * * *"]
-  },
+  // Suite Cron Ownership: JPili/actguard is the sole owner of the 0 */12 * * *
+  // Aiven Kafka heartbeat cron across the 3-repo suite to prevent duplicate wakeups.
+  // edge/src/kafka-heartbeat.ts remains exported and tested for standalone opt-in.
+  //
+  // Production Origin & Direct Read Secrets (set via `wrangler secret put`):
+  // - ENGINE_BASE_URL: Consolidated Render origin hostname (NEVER 127.0.0.1/localhost/IP literal,
+  //   which Cloudflare Workers rejects with HTTP 403 error code 1003).
+  // - ORIGIN_SECRET: Shared constant-time secret verified by the upstream origin.
+  // - NEON_HTTP_URL (and optional NEON_DATABASE_URL / NEON_API_KEY): Direct HTTPS Neon SQL read
+  //   endpoint backing edge-cached GET /api/spans, /api/ledger, /api/snapshot with 0 Render wakes.
   "vars": {
-    "ENGINE_BASE_URL": "http://127.0.0.1:8000",
-    "AIVEN_PROJECT": "actguard-demo",
-    "AIVEN_SERVICE": "actguard-kafka",
-    "UPSTREAM_WARMUP_MS": "3000"
+    "UPSTREAM_WARMUP_MS": "2500"
   }
 }

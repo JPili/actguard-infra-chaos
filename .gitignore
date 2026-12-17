@@ -24,11 +24,8 @@ test-results/
 playwright-report/
 blob-report/
 
-# Impeccable ephemeral artifacts
-.impeccable/review/
-.impeccable/mocks/
-.impeccable/questions/
-.impeccable/config.local.json
+# Local design/review scratch
+.impeccable/
 
 # Databases & local state
 *.db

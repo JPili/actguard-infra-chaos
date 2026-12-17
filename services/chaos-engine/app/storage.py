@@ -141,6 +141,7 @@ CREATE TABLE IF NOT EXISTS otel_spans (
   UNIQUE (trace_id, span_id)
 );
 CREATE INDEX IF NOT EXISTS idx_otel_spans_trace ON otel_spans (trace_id, start_time_ns ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_otel_spans_trace_span ON otel_spans (trace_id, span_id);
 
 CREATE TABLE IF NOT EXISTS veriledger_events (
   seq              INTEGER PRIMARY KEY,

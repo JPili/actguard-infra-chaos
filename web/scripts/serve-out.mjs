@@ -51,5 +51,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  // Ready for Playwright and impeccable shot
+  // Ready for Playwright E2E verification
 });

@@ -1,4 +1,11 @@
-import { extractTraceId, generateTraceparent } from "./guards";
+import {
+  createUpstreamTimeoutSignal,
+  extractTraceId,
+  generateTraceparent,
+  isDisallowedWorkerOrigin,
+  resolveEngineBaseUrl,
+  UPSTREAM_FETCH_TIMEOUT_MS,
+} from "./guards";
 
 export const GLOBAL_RATE_LIMIT = 30;
 export const GLOBAL_WINDOW_MS = 60_000;
@@ -133,25 +140,41 @@ export class GlobalGateDO implements DurableObject {
     );
   }
 
+  private buildUnconfigured503(traceId: string): Response {
+    return jsonResponse(503, {
+      schema: "actguard.v1",
+      error_code: "UPSTREAM_UNCONFIGURED",
+      code: "failed_precondition",
+      message:
+        "Upstream ENGINE_BASE_URL is unset or points to a non-routable loopback/IP origin",
+      trace_id: traceId,
+    });
+  }
+
   private startSingleFlightWake(now: number, traceparent: string): Promise<boolean> {
     if (this.wakePromise) {
       return this.wakePromise;
     }
 
+    const engineBase = resolveEngineBaseUrl(this.env.ENGINE_BASE_URL);
+    if (!engineBase) {
+      this.setWakeRow("idle", 0);
+      return Promise.resolve(false);
+    }
+
     this.wakeAttempt += 1;
     this.setWakeRow("waking", now);
 
-    const engineBase = (this.env.ENGINE_BASE_URL ?? "http://127.0.0.1:8000").replace(
-      /\/+$/,
-      "",
-    );
     const deployHook = this.env.RENDER_DEPLOY_HOOK_URL?.trim();
 
     const probe = (async (): Promise<boolean> => {
       try {
-        if (deployHook && !this.deployHookTriggered) {
+        if (deployHook && !isDisallowedWorkerOrigin(deployHook) && !this.deployHookTriggered) {
           this.deployHookTriggered = true;
-          await fetch(deployHook, { method: "POST" }).catch(() => undefined);
+          await fetch(deployHook, {
+            method: "POST",
+            signal: createUpstreamTimeoutSignal(UPSTREAM_FETCH_TIMEOUT_MS),
+          }).catch(() => undefined);
         }
 
         const headers = new Headers({
@@ -165,6 +188,7 @@ export class GlobalGateDO implements DurableObject {
         const resp = await fetch(`${engineBase}/readyz`, {
           method: "GET",
           headers,
+          signal: createUpstreamTimeoutSignal(UPSTREAM_FETCH_TIMEOUT_MS),
         });
 
         if (resp.status === 200) {
@@ -254,6 +278,9 @@ export class GlobalGateDO implements DurableObject {
       }
 
       const idemKey = normalizeIdempotencyKey(payload.idempotency_key);
+      if (!resolveEngineBaseUrl(this.env.ENGINE_BASE_URL)) {
+        return this.buildUnconfigured503(traceId);
+      }
       const current = this.getWakeRow();
 
       if (current.state === "ready" && !payload.force_wake) {
@@ -305,6 +332,9 @@ export class GlobalGateDO implements DurableObject {
     }
 
     if (request.method === "GET" && url.pathname === "/gate/readyz") {
+      if (!resolveEngineBaseUrl(this.env.ENGINE_BASE_URL)) {
+        return this.buildUnconfigured503(traceId);
+      }
       const current = this.getWakeRow();
       const now = Date.now();
       if (current.state === "ready") {

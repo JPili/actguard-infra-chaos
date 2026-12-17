@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   executeChaosRun,
+  fetchLiveSnapshot,
   OfflineChaosSimulator,
   type ChaosRunnerState,
 } from "../../src/lib/api-client";
@@ -396,5 +397,44 @@ describe("OfflineChaosSimulator", () => {
     expect(tamperRun.result?.ledger_head.event_hash).toBe(
       beforeHead.event_hash,
     );
+  });
+
+  it("loads live traces and ledger via GET /api/snapshot and handles 202 warming_up cleanly", async () => {
+    const okOutcome = await fetchLiveSnapshot({
+      fetchImpl: async () =>
+        jsonResp(200, {
+          schema: "actguard.v1",
+          source: "neon_http",
+          spans: { schema: "actguard.v1", total_in_ring: 1, ring_max: 5000, spans: [] },
+          ledger: {
+            schema: "veriledger.v1",
+            total_events: 0,
+            chain_intact: true,
+            head_hash: GENESIS_PREV_HASH,
+            events: [],
+          },
+        }),
+    });
+    expect(okOutcome.kind).toBe("ok");
+    if (okOutcome.kind === "ok") {
+      expect(okOutcome.snapshot.source).toBe("neon_http");
+      expect(okOutcome.snapshot.spans.total_in_ring).toBe(1);
+    }
+
+    const warmOutcome = await fetchLiveSnapshot({
+      fetchImpl: async () =>
+        jsonResp(202, {
+          status: "warming_up",
+          phase: "edge_wake",
+          retry_after_ms: 3000,
+          attempt: 1,
+          trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+          idempotency_key: "idem-edge-snapshot",
+        }),
+    });
+    expect(warmOutcome.kind).toBe("warming_up");
+    if (warmOutcome.kind === "warming_up") {
+      expect(warmOutcome.warmup.phase).toBe("edge_wake");
+    }
   });
 });

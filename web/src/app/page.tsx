@@ -5,6 +5,7 @@ import { ArtifactExplorer } from "@/components/ArtifactExplorer";
 import { OracleVerdictBanner } from "@/components/OracleVerdictBanner";
 import { PresetRunnerRail } from "@/components/PresetRunnerRail";
 import { SpanInspector } from "@/components/SpanInspector";
+import { SuiteNavStrip } from "@/components/SuiteNavStrip";
 import { TopUtilityBar } from "@/components/TopUtilityBar";
 import {
   computeTraceTotalDurationNs,
@@ -15,6 +16,7 @@ import { WarmupBanner } from "@/components/WarmupBanner";
 import {
   buildTraceparent,
   executeChaosRun,
+  fetchLiveSnapshot,
   generateIdempotencyKey,
   MAX_POLL_ATTEMPTS,
   OfflineChaosSimulator,
@@ -401,6 +403,47 @@ export default function ConsolePage() {
     }
   };
 
+  const handleTransportModeChange = (mode: TransportMode) => {
+    setTransportMode(mode);
+    if (mode !== "live_edge") {
+      return;
+    }
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    void fetchLiveSnapshot({ signal: controller.signal }).then((outcome) => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (outcome.kind === "ok") {
+        const { spans, ledger } = outcome.snapshot;
+        setRunnerState((prev) => ({
+          ...prev,
+          status: "completed",
+          phase: null,
+          error: null,
+          spans: spans.spans.length > 0 ? spans.spans : prev.spans,
+          ledger: ledger.events.length > 0 ? ledger.events : prev.ledger,
+          chainIntact: ledger.chain_intact,
+        }));
+        if (spans.spans[0]?.span_id) {
+          setSelectedSpanId(spans.spans[0].span_id);
+        }
+      } else if (outcome.kind === "warming_up") {
+        setRunnerState((prev) => ({
+          ...prev,
+          status: "warming_up",
+          phase: outcome.warmup.phase,
+          attempt: outcome.warmup.attempt,
+          retryAfterMs: outcome.warmup.retry_after_ms,
+          remainingMs: outcome.warmup.retry_after_ms,
+          traceId: outcome.warmup.trace_id || prev.traceId,
+          error: null,
+        }));
+      }
+    });
+  };
+
   const activeRun = runnerState.result ?? BASELINE_CHAOS_RUN;
   const activeSpans =
     runnerState.spans.length > 0 ? runnerState.spans : BASELINE_SPANS;
@@ -419,13 +462,15 @@ export default function ConsolePage() {
       <TopUtilityBar
         traceparent={activeRun.traceparent}
         transportMode={transportMode}
-        onTransportModeChange={setTransportMode}
+        onTransportModeChange={handleTransportModeChange}
         ringCount={activeSpans.length}
         ledgerCount={runnerState.ledger.length}
         status={runnerState.status}
         chainIntact={runnerState.chainIntact}
         onResetBaseline={handleResetBaseline}
       />
+
+      <SuiteNavStrip />
 
       <main id="main-console" className="workspace">
         <PresetRunnerRail

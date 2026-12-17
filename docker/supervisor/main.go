@@ -29,6 +29,7 @@ const (
 	defaultPort            = "8000"
 	defaultInternalPort    = "8082"
 	defaultWaitReadyMs     = 1500
+	defaultIdleReapSeconds = 300
 	defaultMemoryLimitByte = 140 * 1024 * 1024
 	defaultGCPercent       = 50
 )
@@ -37,17 +38,19 @@ type supervisor struct {
 	internalURL  *url.URL
 	internalPort string
 	waitReady    time.Duration
+	idleReap     time.Duration
 	proxy        *httputil.ReverseProxy
 	httpClient   *http.Client
 
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	childPID int
-	started  bool
-	ready    bool
+	mu           sync.Mutex
+	cmd          *exec.Cmd
+	childPID     int
+	started      bool
+	ready        bool
+	lastActivity time.Time
 }
 
-func newSupervisor(internalPort string, waitReady time.Duration) (*supervisor, error) {
+func newSupervisor(internalPort string, waitReady time.Duration, idleReap time.Duration) (*supervisor, error) {
 	target, err := url.Parse("http://127.0.0.1:" + internalPort)
 	if err != nil {
 		return nil, err
@@ -61,6 +64,7 @@ func newSupervisor(internalPort string, waitReady time.Duration) (*supervisor, e
 		internalURL:  target,
 		internalPort: internalPort,
 		waitReady:    waitReady,
+		idleReap:     idleReap,
 		proxy:        proxy,
 		httpClient: &http.Client{
 			Timeout: 400 * time.Millisecond,
@@ -107,8 +111,40 @@ func (s *supervisor) ensureChildStarted() error {
 	s.childPID = cmd.Process.Pid
 	s.started = true
 	s.ready = false
+	s.lastActivity = time.Now()
 	log.Printf("supervisor lazy-spawned uvicorn pid=%d on 127.0.0.1:%s", s.childPID, s.internalPort)
 	return nil
+}
+
+func (s *supervisor) touchActivity() {
+	s.mu.Lock()
+	s.lastActivity = time.Now()
+	s.mu.Unlock()
+}
+
+func (s *supervisor) startIdleReaper(stopCh <-chan struct{}) {
+	if s.idleReap <= 0 {
+		return
+	}
+	ticker := time.NewTicker(15 * time.Second)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				s.mu.Lock()
+				shouldReap := s.started && s.childPID > 0 && !s.lastActivity.IsZero() && time.Since(s.lastActivity) >= s.idleReap
+				s.mu.Unlock()
+				if shouldReap {
+					log.Printf("supervisor auto-reaping idle chaos-engine after %v inactivity", s.idleReap)
+					s.shutdownChild()
+					reapZombies(s)
+				}
+			}
+		}
+	}()
 }
 
 func (s *supervisor) markChildExited(pid int) {
@@ -202,6 +238,7 @@ func (s *supervisor) handleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.touchActivity()
 	if err := s.ensureChildStarted(); err != nil {
 		log.Printf("supervisor failed to spawn uvicorn: %v", err)
 		writeError500(w, r, "Failed to spawn chaos-engine worker")
@@ -218,7 +255,9 @@ func (s *supervisor) handleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.touchActivity()
 	s.proxy.ServeHTTP(w, r)
+	s.touchActivity()
 }
 
 func extractIdempotencyKey(r *http.Request) string {
@@ -331,11 +370,24 @@ func main() {
 			waitMs = parsed
 		}
 	}
+	idleReapSec := defaultIdleReapSeconds
+	if raw := os.Getenv("ACTGUARD_IDLE_REAP_SECONDS"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			idleReapSec = parsed
+		}
+	}
 
-	sup, err := newSupervisor(internalPort, time.Duration(waitMs)*time.Millisecond)
+	sup, err := newSupervisor(
+		internalPort,
+		time.Duration(waitMs)*time.Millisecond,
+		time.Duration(idleReapSec)*time.Second,
+	)
 	if err != nil {
 		log.Fatalf("supervisor init error: %v", err)
 	}
+
+	stopReaper := make(chan struct{})
+	sup.startIdleReaper(stopReaper)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", sup.handleRequest)
@@ -365,6 +417,7 @@ func main() {
 			continue
 		}
 		log.Printf("supervisor received signal %v, shutting down", sig)
+		close(stopReaper)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = srv.Shutdown(ctx)
 		cancel()

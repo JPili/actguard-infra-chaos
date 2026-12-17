@@ -172,11 +172,21 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert "10001" in dockerfile
     assert "EXPOSE 8000" in dockerfile
     assert 'ENTRYPOINT ["/usr/local/bin/supervisor"]' in dockerfile
+    assert "AS standalone-ci" in dockerfile
+    assert "AS render-consolidated" in dockerfile
+    assert "ghcr.io/jpili/actguard:latest" in dockerfile
+    assert "ghcr.io/jpili/veriledger:latest" in dockerfile
+    assert "COPY --chmod=0755 --from=actguard-bin /actguard /actguard" in dockerfile
+    assert "COPY --chmod=0755 --from=veriledger-bin /veriledger /veriledger" in dockerfile
+    assert "ACTGUARD_VERILEDGER_BIN=/veriledger" in dockerfile
+    assert "ACTGUARD_CHAOS_IDLE_TTL=5m" in dockerfile
+    assert 'ENTRYPOINT ["/actguard", "serve"]' in dockerfile
     assert "grpcio" in dockerfile and "! pip list | grep -qi grpcio" in dockerfile
 
     compose = _load_yaml(docker_dir / "docker-compose.yml")
     services = cast(dict[str, Any], compose["services"])
     assert "chaos-engine" in services and "otel-collector" in services
+    assert services["chaos-engine"]["build"]["target"] == "standalone-ci"
     assert "8000:8000" in services["chaos-engine"]["ports"]
     assert services["chaos-engine"]["mem_limit"] == "512m"
     assert services["chaos-engine"]["cpus"] == 0.1
@@ -201,6 +211,7 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert "warming_up" in main_go
     assert "syscall.SIGTERM" in main_go and "syscall.SIGCHLD" in main_go
     assert "Wait4" in main_go
+    assert "ACTGUARD_IDLE_REAP_SECONDS" in main_go and "startIdleReaper" in main_go
 
     cargo_toml = (docker_dir / "verifier" / "Cargo.toml").read_text(encoding="utf-8")
     assert 'sha2 =' in cargo_toml
@@ -247,7 +258,7 @@ def test_benchmarks_and_github_ci_workflow() -> None:
     expected_jobs = (
         "python-engine",
         "web-edge",
-        "impeccable-verify",
+        "design-system-verify",
         "iac-validate",
         "container-soak",
         "kind-chaos",
@@ -257,8 +268,11 @@ def test_benchmarks_and_github_ci_workflow() -> None:
         assert job_name in jobs, f"CI workflow missing job: {job_name}"
 
     ci_text = ci_path.read_text(encoding="utf-8")
+    assert "continue-on-error" not in ci_text, "CI workflow must not mask failures"
     required_tokens = (
-        "trivy",
+        "trivy-action@v0.36.0",
+        "gitleaks-action@v2.3.9",
+        "--target standalone-ci",
         "512m",
         "0.1",
         "kind",
@@ -269,3 +283,19 @@ def test_benchmarks_and_github_ci_workflow() -> None:
     )
     for token in required_tokens:
         assert token in ci_text, f"CI workflow missing required check token: {token}"
+
+
+def test_edge_wrangler_and_docs_hygiene() -> None:
+    wrangler_raw = (REPO_ROOT / "edge" / "wrangler.jsonc").read_text(encoding="utf-8")
+    stripped = "\n".join(
+        line for line in wrangler_raw.splitlines() if not line.lstrip().startswith("//")
+    )
+    wrangler = json.loads(stripped)
+    assert "crons" not in wrangler.get("triggers", {}), "Duplicate cron trigger in wrangler.jsonc"
+    engine_var = str(wrangler.get("vars", {}).get("ENGINE_BASE_URL", ""))
+    assert "127.0.0.1" not in engine_var and "localhost" not in engine_var
+
+    product_text = (REPO_ROOT / "PRODUCT.md").read_text(encoding="utf-8")
+    design_text = (REPO_ROOT / "DESIGN.md").read_text(encoding="utf-8")
+    assert "<!--" not in product_text
+    assert not design_text.startswith("---\n")

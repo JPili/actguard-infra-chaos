@@ -34,9 +34,12 @@ class Settings:
         warmup_raw = os.getenv("WARMUP_CYCLES", "0")
         warmup_cycles = max(0, int(warmup_raw))
 
-        # Preserve explicit empty string ("") to disable origin secret if intentionally configured.
+        # Precedence: explicit ORIGIN_SECRET (including "" to disable) -> ACTGUARD_ORIGIN_SECRET
+        # -> standalone dev default.
         if "ORIGIN_SECRET" in os.environ:
             origin_secret = os.environ["ORIGIN_SECRET"]
+        elif "ACTGUARD_ORIGIN_SECRET" in os.environ:
+            origin_secret = os.environ["ACTGUARD_ORIGIN_SECRET"]
         else:
             origin_secret = DEFAULT_DEV_ORIGIN_SECRET
 

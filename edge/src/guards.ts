@@ -1,10 +1,79 @@
 import { isAllowedPresetId, type PresetId } from "./presets";
 
 export const MAX_BODY_BYTES = 16_384; // 16 KB
+export const UPSTREAM_FETCH_TIMEOUT_MS = 2500;
 export const IDEMPOTENCY_KEY_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 export const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = "00000000000000000000000000000000";
 const ZERO_SPAN_ID = "0000000000000000";
+const RAW_IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const NUMERIC_OR_HEX_HOST_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
+
+/**
+ * Returns true if the URL is missing, malformed, non-HTTP(S), loopback,
+ * or a raw IPv4/IPv6 literal (all of which trigger Cloudflare Workers 403 error code 1003).
+ */
+export function isDisallowedWorkerOrigin(rawUrl: string | undefined): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return true;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return true;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host) {
+    return true;
+  }
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "0.0.0.0" ||
+    host.startsWith("127.") ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.includes(":") ||
+    host.startsWith("[") ||
+    RAW_IPV4_RE.test(host) ||
+    NUMERIC_OR_HEX_HOST_RE.test(host)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Resolves a validated, non-loopback, non-IP-literal engine origin base URL,
+ * or returns null so callers never issue an outbound fetch that triggers Cloudflare 1003.
+ */
+export function resolveEngineBaseUrl(rawUrl: string | undefined): string | null {
+  if (isDisallowedWorkerOrigin(rawUrl)) {
+    return null;
+  }
+  return rawUrl!.trim().replace(/\/+$/, "");
+}
+
+/**
+ * Creates a strict AbortSignal capped at <= UPSTREAM_FETCH_TIMEOUT_MS (2500ms)
+ * so cold Render origin fetches never hang Workers requests.
+ */
+export function createUpstreamTimeoutSignal(
+  timeoutMs: number = UPSTREAM_FETCH_TIMEOUT_MS,
+): AbortSignal {
+  const boundedMs = Math.max(1, Math.min(UPSTREAM_FETCH_TIMEOUT_MS, timeoutMs));
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(boundedMs);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(new DOMException("TimeoutError", "TimeoutError")), boundedMs);
+  return controller.signal;
+}
 
 export const REDACTED_HEADER_KEYS: ReadonlySet<string> = new Set([
   "authorization",

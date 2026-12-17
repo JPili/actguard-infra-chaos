@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { buildEdgeSpan, resolveOtlpTracesUrl } from "../src/index";
+import worker, {
+  buildEdgeSpan,
+  computeCanonicalLedgerHash,
+  resolveNeonHttpConfig,
+  resolveOtlpTracesUrl,
+} from "../src/index";
 import {
   computeStripeTestSignatureHeader,
+  isDisallowedWorkerOrigin,
   MAX_BODY_BYTES,
   parseTraceparent,
   redactHeaders,
+  resolveEngineBaseUrl,
 } from "../src/guards";
 import { PRESET_CATALOG } from "../src/presets";
 import {
@@ -918,5 +925,318 @@ describe("ActGuard Edge Gateway", () => {
     expect(calledUrls.some((u) => u.endsWith("/actguard.v1.ChaosService/RunScenario"))).toBe(
       true,
     );
+  });
+
+  it("blocks unset, loopback, and raw IP ENGINE_BASE_URL pre-fetch so Cloudflare 1003 is impossible", async () => {
+    const disallowed = [
+      undefined,
+      "",
+      "   ",
+      "http://127.0.0.1:8000",
+      "http://127.0.0.2:8000",
+      "http://localhost:8000",
+      "http://sub.localhost:8000",
+      "http://0.0.0.0:8000",
+      "http://[::1]:8000",
+      "http://10.0.0.5:8000",
+      "http://2130706433:8000",
+      "http://0x7f000001:8000",
+      "ftp://engine.internal:8000",
+    ];
+    for (const candidate of disallowed) {
+      expect(isDisallowedWorkerOrigin(candidate)).toBe(true);
+      expect(resolveEngineBaseUrl(candidate)).toBeNull();
+    }
+    expect(resolveEngineBaseUrl("https://actguard-engine.onrender.com/")).toBe(
+      "https://actguard-engine.onrender.com",
+    );
+
+    const fetchSpy = vi.fn(async () => new Response("should never execute", { status: 200 }));
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv({ ENGINE_BASE_URL: "http://127.0.0.1:8000" });
+    const ctx = new MockExecutionContext();
+
+    const getPaths = [
+      "/api/healthz",
+      "/api/readyz",
+      "/api/spans",
+      "/api/ledger",
+      "/api/ledger/verify",
+      "/api/snapshot",
+      "/api/chaos/runs/idem-loopback-01",
+    ];
+    for (const p of getPaths) {
+      const resp = await worker.fetch(new Request(`https://actguard.example.com${p}`), env, ctx);
+      expect(resp.status).toBe(503);
+      const body = (await resp.json()) as { error_code: string; schema: string };
+      expect(body.schema).toBe("actguard.v1");
+      expect(body.error_code).toBe("UPSTREAM_UNCONFIGURED");
+    }
+
+    const postResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({
+          preset_id: "preset-http-500-burst",
+          idempotency_key: "idem-loopback-post",
+        }),
+      ),
+      env,
+      ctx,
+    );
+    expect(postResp.status).toBe(503);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("serves GET /api/snapshot and GET /api/ledger/verify directly from NEON_HTTP_URL with 0 Render wakes", async () => {
+    const genesis = `sha256:${"0".repeat(64)}`;
+    const hash1 = await computeCanonicalLedgerHash({
+      seq: 1,
+      run_id: "run-snap-001",
+      preset_id: "preset-http-500-burst",
+      idempotency_key: "idem-snap-001",
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+      verdict: "PASS",
+      prev_hash: genesis,
+    });
+
+    // Verify postgres:// URI auto-translates to Neon HTTPS /sql + Neon-Connection-String
+    const pgConfig = resolveNeonHttpConfig({
+      ...createTestEdgeEnv().env,
+      NEON_HTTP_URL: "postgresql://user:pass@ep-demo.us-east-2.aws.neon.tech/neondb?sslmode=require",
+    });
+    expect(pgConfig?.endpoint).toBe("https://ep-demo.us-east-2.aws.neon.tech/sql");
+    expect(pgConfig?.headers["Neon-Connection-String"]).toContain("postgresql://");
+
+    let neonCalls = 0;
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = input instanceof Request ? input.url : String(input);
+      expect(u).toBe("https://ep-demo.us-east-2.aws.neon.tech/sql");
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      neonCalls += 1;
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { query: string };
+      if (parsed.query.includes("COUNT(*)") && parsed.query.includes("otel_spans")) {
+        return new Response(JSON.stringify({ rows: [{ total: 1 }] }), { status: 200 });
+      }
+      if (parsed.query.includes("COUNT(*)") && parsed.query.includes("veriledger_events")) {
+        return new Response(JSON.stringify({ rows: [{ total: 1 }] }), { status: 200 });
+      }
+      if (parsed.query.includes("otel_spans")) {
+        return new Response(
+          JSON.stringify({
+            rows: [
+              {
+                seq_id: "1",
+                trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+                span_id: "00f067aa0ba902b7",
+                parent_span_id: "",
+                service_name: "chaos-engine",
+                name: "engine.chaos.run",
+                status_code: "OK",
+                start_time_ns: "1700000000000000000",
+                duration_ns: "2500000",
+                attributes: { "span.kind": "SERVER" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          rows: [
+            {
+              seq: 1,
+              run_id: "run-snap-001",
+              preset_id: "preset-http-500-burst",
+              idempotency_key: "idem-snap-001",
+              trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+              verdict: "PASS",
+              prev_hash: genesis,
+              event_hash: hash1,
+              created_at: "2026-12-17T00:00:00Z",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    // Even when ENGINE_BASE_URL is unset, Neon direct reads serve /api/snapshot & /api/ledger/verify
+    const { env } = createTestEdgeEnv({
+      ENGINE_BASE_URL: "",
+      NEON_HTTP_URL: "postgresql://user:pass@ep-demo.us-east-2.aws.neon.tech/neondb",
+    });
+    const ctx = new MockExecutionContext();
+
+    const snap1 = await worker.fetch(
+      new Request("https://actguard.example.com/api/snapshot?limit=25"),
+      env,
+      ctx,
+    );
+    await ctx.flush();
+    expect(snap1.status).toBe(200);
+    expect(snap1.headers.get("cache-control")).toBe(
+      "public, max-age=15, stale-while-revalidate=60",
+    );
+    const snapJson = (await snap1.json()) as {
+      schema: string;
+      source: string;
+      spans: { total_in_ring: number; spans: unknown[] };
+      ledger: { total_events: number; chain_intact: boolean; head_hash: string };
+    };
+    expect(snapJson.schema).toBe("actguard.v1");
+    expect(snapJson.source).toBe("neon_http");
+    expect(snapJson.spans.total_in_ring).toBe(1);
+    expect(snapJson.ledger.total_events).toBe(1);
+    expect(snapJson.ledger.chain_intact).toBe(true);
+    expect(snapJson.ledger.head_hash).toBe(hash1);
+    const callsAfterSnap1 = neonCalls;
+
+    // Second request served from CF Edge Cache -> 0 extra Neon queries
+    const snap2 = await worker.fetch(
+      new Request("https://actguard.example.com/api/snapshot?limit=25"),
+      env,
+      ctx,
+    );
+    expect(snap2.status).toBe(200);
+    expect(neonCalls).toBe(callsAfterSnap1);
+
+    // GET /api/ledger/verify verifies SHA-256 directly via Web Crypto with 0 Render wakes
+    const verifyResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger/verify"),
+      env,
+      ctx,
+    );
+    expect(verifyResp.status).toBe(200);
+    expect(verifyResp.headers.get("cache-control")).toBe("no-store");
+    const verifyJson = (await verifyResp.json()) as {
+      schema: string;
+      total_events: number;
+      chain_intact: boolean;
+      head_hash: string;
+      broken_at_seq: number | null;
+    };
+    expect(verifyJson).toEqual({
+      schema: "veriledger.v1",
+      total_events: 1,
+      chain_intact: true,
+      head_hash: hash1,
+      broken_at_seq: null,
+    });
+  });
+
+  it("attaches <=2500ms AbortSignal timeout on Render origin calls and returns 202 warming_up on timeout", async () => {
+    const seenSignals: Array<AbortSignal | null | undefined> = [];
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seenSignals.push(init?.signal);
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+
+    const { env, doCtx } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    for (const p of ["/api/healthz", "/api/spans", "/api/ledger", "/api/snapshot", "/api/ledger/verify"]) {
+      const resp = await worker.fetch(new Request(`https://actguard.example.com${p}`), env, ctx);
+      expect(resp.status).toBe(202);
+      expect(resp.headers.get("cache-control")).toBe("no-store");
+      expect(resp.headers.get("retry-after")).toBe("3");
+      const body = (await resp.json()) as { status: string; phase: string; retry_after_ms: number };
+      expect(body.status).toBe("warming_up");
+      expect(body.phase).toBe("edge_wake");
+      expect(body.retry_after_ms).toBe(3000);
+    }
+    await doCtx.flush();
+    expect(seenSignals.length).toBeGreaterThan(0);
+    for (const sig of seenSignals) {
+      expect(sig).toBeInstanceOf(AbortSignal);
+    }
+  });
+
+  it("strips upstream headers, sends explicit Neon mode headers, forwards X-Origin-Secret on /api/healthz, and falls back gracefully on Neon errors", async () => {
+    let seenHealthSecret: string | null = null;
+    let seenNeonArrayMode: string | null = null;
+    let seenNeonRawText: string | null = null;
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = input instanceof Request ? input.url : String(input);
+      const reqHeaders = new Headers(init?.headers);
+
+      if (u.endsWith("/healthz")) {
+        seenHealthSecret = reqHeaders.get("x-origin-secret");
+        return new Response(JSON.stringify({ status: "ok" }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            server: "uvicorn-internal",
+            "x-powered-by": "FastAPI",
+            "x-render-origin-server": "render-pod-42",
+            via: "1.1 internal-proxy",
+            "x-origin-secret": "should-be-stripped",
+            "set-cookie": "sid=leak; HttpOnly",
+          },
+        });
+      }
+
+      if (u.includes("neon.tech/sql")) {
+        seenNeonArrayMode = reqHeaders.get("neon-array-mode");
+        seenNeonRawText = reqHeaders.get("neon-raw-text-output");
+        return new Response("neon error", { status: 503 });
+      }
+
+      // Origin fallback is cold -> returns 503 so worker transitions to 202 warming_up
+      return new Response(JSON.stringify({ status: "cold" }), { status: 503 });
+    }) as unknown as typeof fetch;
+
+    const { env, doCtx } = createTestEdgeEnv({
+      ORIGIN_SECRET: "health-secret-token",
+      NEON_HTTP_URL: "https://ep-demo.us-east-2.aws.neon.tech/sql",
+    });
+    const ctx = new MockExecutionContext();
+
+    // 1. /api/healthz forwards X-Origin-Secret and strips sensitive/leaky upstream response headers
+    const healthResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/healthz"),
+      env,
+      ctx,
+    );
+    expect(healthResp.status).toBe(200);
+    expect(seenHealthSecret).toBe("health-secret-token");
+    for (const h of [
+      "server",
+      "x-powered-by",
+      "x-render-origin-server",
+      "via",
+      "x-origin-secret",
+      "set-cookie",
+    ]) {
+      expect(healthResp.headers.get(h)).toBeNull();
+    }
+
+    // 2. When Neon fails and a valid origin is configured, /api/spans, /api/ledger, /api/snapshot,
+    // and /api/ledger/verify fall back to 2500ms-bounded origin -> 202 warming_up
+    for (const p of ["/api/spans", "/api/ledger", "/api/snapshot", "/api/ledger/verify"]) {
+      const resp = await worker.fetch(new Request(`https://actguard.example.com${p}`), env, ctx);
+      expect(resp.status).toBe(202);
+      expect(resp.headers.get("cache-control")).toBe("no-store");
+    }
+    await doCtx.flush();
+    expect(seenNeonArrayMode).toBe("false");
+    expect(seenNeonRawText).toBe("false");
+
+    // 3. When Neon fails and no valid origin is configured, returns structured 502 NEON_HTTP_ERROR
+    const { env: neonOnlyEnv } = createTestEdgeEnv({
+      ENGINE_BASE_URL: "",
+      NEON_HTTP_URL: "https://ep-demo.us-east-2.aws.neon.tech/sql",
+    });
+    const failResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/snapshot"),
+      neonOnlyEnv,
+      ctx,
+    );
+    expect(failResp.status).toBe(502);
+    const failBody = (await failResp.json()) as { error_code: string };
+    expect(failBody.error_code).toBe("NEON_HTTP_ERROR");
   });
 });

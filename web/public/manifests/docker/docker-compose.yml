@@ -4,6 +4,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      target: standalone-ci
     ports:
       - "8000:8000"
     environment:

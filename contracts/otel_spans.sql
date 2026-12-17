@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS otel_spans (
 CREATE INDEX IF NOT EXISTS idx_otel_spans_trace
   ON otel_spans (trace_id, start_time_ns);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_otel_spans_trace_span
+  ON otel_spans (trace_id, span_id);
+
 CREATE OR REPLACE FUNCTION enforce_otel_spans_ring_buffer()
 RETURNS TRIGGER
 LANGUAGE plpgsql

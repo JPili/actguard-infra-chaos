@@ -37,6 +37,19 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
         await expect(
           page.getByRole("heading", { name: "ActGuard Chaos & Trace Console" }),
         ).toBeVisible();
+        await expect(page.getByTestId("suite-nav-strip")).toBeVisible();
+        await expect(page.getByTestId("suite-link-actguard")).toHaveAttribute(
+          "href",
+          "https://actguard-console.basespan.workers.dev",
+        );
+        await expect(page.getByTestId("suite-link-veriledger")).toHaveAttribute(
+          "href",
+          "https://veriledger-edge.basespan.workers.dev",
+        );
+        await expect(page.getByTestId("suite-link-chaos-bench")).toHaveAttribute(
+          "aria-current",
+          "page",
+        );
 
         if (state === "warming_up") {
           await expect(page.getByTestId("warmup-banner")).toContainText(

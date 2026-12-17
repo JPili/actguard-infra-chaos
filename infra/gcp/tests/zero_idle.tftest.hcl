@@ -24,8 +24,8 @@ run "zero_idle_default" {
   }
 
   assert {
-    condition     = google_cloud_run_v2_service.chaos_engine.template[0].scaling[0].min_instance_count == 0
-    error_message = "Cloud Run v2 min_instance_count must be 0 for $0.00/mo steady-state."
+    condition     = google_cloud_run_v2_service.chaos_engine.template[0].scaling[0].min_instance_count == 0 && google_cloud_run_v2_service.chaos_engine.template[0].scaling[0].max_instance_count <= 2 && google_cloud_run_v2_service.chaos_engine.template[0].containers[0].resources[0].cpu_idle == true
+    error_message = "Cloud Run v2 must enforce min_instance_count=0, max_instance_count<=2, and cpu_idle=true (CPU throttling) for $0.00/mo steady-state."
   }
 
   assert {

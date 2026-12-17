@@ -253,3 +253,21 @@ async def test_stripe_test_webhook_auth_and_live_secret_rejection() -> None:
             assert resp.status_code == 500
             assert resp.json()["error_code"] == "INVALID_WEBHOOK_SECRET_CONFIG"
             assert pytest.approx(500) == resp.status_code
+
+
+def test_origin_secret_env_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ORIGIN_SECRET", raising=False)
+    monkeypatch.delenv("ACTGUARD_ORIGIN_SECRET", raising=False)
+    assert Settings.from_env().origin_secret == "dev-origin-secret-actguard"
+
+    # Consolidated Render container passes ACTGUARD_ORIGIN_SECRET without duplicating ORIGIN_SECRET
+    monkeypatch.setenv("ACTGUARD_ORIGIN_SECRET", "consolidated-render-secret")
+    assert Settings.from_env().origin_secret == "consolidated-render-secret"
+
+    # Explicit ORIGIN_SECRET takes precedence over ACTGUARD_ORIGIN_SECRET
+    monkeypatch.setenv("ORIGIN_SECRET", "explicit-origin-secret")
+    assert Settings.from_env().origin_secret == "explicit-origin-secret"
+
+    # Explicit empty ORIGIN_SECRET="" disables auth (matching actguard & veriledger local dev)
+    monkeypatch.setenv("ORIGIN_SECRET", "")
+    assert Settings.from_env().origin_secret == ""

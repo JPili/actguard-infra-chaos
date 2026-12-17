@@ -31,8 +31,8 @@
       "category": "helm",
       "source_path": "charts/actguard/templates/deployment.yaml",
       "public_path": "/manifests/charts/actguard/templates/deployment.yaml",
-      "bytes": 4046,
-      "sha256": "6ab31d55810acae0870dcb2d091af754cfb2da2bd664a586c95cd6e4c3c031b6"
+      "bytes": 4086,
+      "sha256": "738c468aad4b510c68ca5b0b2cd2f87cc1965def46c4441446b5e5b1a1ade8aa"
     },
     {
       "id": "charts__actguard__templates__hpa.yaml",
@@ -135,8 +135,8 @@
       "category": "gcp",
       "source_path": "infra/gcp/tests/zero_idle.tftest.hcl",
       "public_path": "/manifests/infra/gcp/tests/zero_idle.tftest.hcl",
-      "bytes": 2199,
-      "sha256": "fc79447ea6ba59022a64fcc7455401e94c1ec8f986c60ef26e4d41904c84dcf1"
+      "bytes": 2454,
+      "sha256": "d4c4ceea2996b8fd61c7cee7a977d09d6d599c2a98eb64fcbdaba3d2aabb2ff6"
     },
     {
       "id": "infra__gcp__variables.tf",
@@ -215,16 +215,16 @@
       "category": "docker",
       "source_path": "docker/Dockerfile",
       "public_path": "/manifests/docker/Dockerfile",
-      "bytes": 2066,
-      "sha256": "c8cfcf087f3b76f18b2eb47570c75a66d6f2f8762c73b3a6e01e21895111b9e7"
+      "bytes": 4765,
+      "sha256": "28941c4696dabd384aec5acd8bcd9c7cb84e04e4621c35ee7b0743b2e4d30296"
     },
     {
       "id": "docker__docker-compose.yml",
       "category": "docker",
       "source_path": "docker/docker-compose.yml",
       "public_path": "/manifests/docker/docker-compose.yml",
-      "bytes": 1566,
-      "sha256": "ac029c879a9c1e6b908ef2b22cb3fb09b66e225a1baa9753b2783689ebcff454"
+      "bytes": 1594,
+      "sha256": "122361ac7866194677176b4b4d3d0becae4b634491cdb5878224f66f87d4ea57"
     },
     {
       "id": "docker__otel-collector-config.yaml",
@@ -247,8 +247,8 @@
       "category": "docker",
       "source_path": "docker/supervisor/main.go",
       "public_path": "/manifests/docker/supervisor/main.go",
-      "bytes": 9086,
-      "sha256": "20e65bcca3107f0710e5caca5a047fe0bd1b49b8ac400e90c52e880d5b0d76ce"
+      "bytes": 10339,
+      "sha256": "f5ea30c86e7ae11ba9afde7ce2d4d07fe3af048168a478e2442e0dd97e56514f"
     },
     {
       "id": "docker__verifier__Cargo.toml",

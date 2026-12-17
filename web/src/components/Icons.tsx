@@ -1,6 +1,7 @@
 import React from "react";
 import {
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -119,6 +120,17 @@ export function ChevronDownIcon({ size = 14, className }: IconProps) {
 export function BranchIcon({ size = 12, className }: IconProps) {
   return (
     <CornerDownRight
+      size={size}
+      strokeWidth={1.75}
+      aria-hidden="true"
+      className={className}
+    />
+  );
+}
+
+export function ExternalLinkIcon({ size = 13, className }: IconProps) {
+  return (
+    <ArrowUpRight
       size={size}
       strokeWidth={1.75}
       aria-hidden="true"
