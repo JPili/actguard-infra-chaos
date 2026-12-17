@@ -470,7 +470,7 @@ jobs:
             actguard-consolidated:ci
           trap 'docker logs actguard-consolidated-smoke || true; docker rm -f actguard-consolidated-smoke || true' EXIT
 
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then
               break
             fi
@@ -524,7 +524,7 @@ jobs:
           code, run = call(
               "POST",
               "/v1/chaos/run",
-              {"preset_id": "concurrent_refund_hmac_rbac", "idempotency_key": "ci-consolidated-1"},
+              {"preset_id": "preset-duplicate-webhook", "idempotency_key": "ci-consolidated-1"},
           )
           assert code == 200 and run.get("idempotent_replay") is False, f"/v1/chaos/run failed: {code} {run}"
 
