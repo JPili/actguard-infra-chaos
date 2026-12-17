@@ -4,6 +4,8 @@ Principal-grade infrastructure kit, deterministic exogenous chaos/eval engine, C
 
 All local execution, tests, and UI flows run in **standalone `demo` mode** (`standalone_simulator` + in-memory/SQLite ring buffer) with zero external cloud, database, Kafka, or LLM credentials required.
 
+**Live Console (zero-login):** https://actguard-infra-chaos-edge.basespan.workers.dev (Cloudflare Workers static edge + `GlobalGateDO` SQLite gate serving the interactive Chaos & W3C Trace Waterfall Console in Standalone Simulator mode plus the 33-manifest Helm, OpenTofu, and Docker Artifact Explorer).
+
 ---
 
 ## System Topology
