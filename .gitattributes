@@ -1,2 +1,7 @@
 # Exclude mirrored manifest copies synced by `make sync-manifests` from GitHub Linguist stats
-web/public/manifests/** linguist-generated=true
+web/public/manifests/* linguist-generated=true
+web/public/manifests/*/* linguist-generated=true
+web/public/manifests/*/*/* linguist-generated=true
+web/public/manifests/*/*/.* linguist-generated=true
+web/public/manifests/*/*/*/* linguist-generated=true
+web/public/manifests/*/*/*/*/* linguist-generated=true
