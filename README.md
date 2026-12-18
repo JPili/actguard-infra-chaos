@@ -13,7 +13,7 @@ All local execution, tests, and UI flows run in **standalone `demo` mode** (`sta
 
 | Repository | Role | Core Stack | Live Edge Console |
 | :--- | :--- | :--- | :--- |
-| [`JPili/actguard`](https://github.com/JPili/actguard) | Policy Engine, Durable Outbox, Consolidated PID 1 Gateway & Sole `12h` Suite Cron | Go 1.27, PostgreSQL/Neon, Aiven Kafka, Cloudflare Workers + `GlobalGateDO` | [actguard-console.basespan.workers.dev](https://actguard-console.basespan.workers.dev) |
+| [`JPili/actguard`](https://github.com/JPili/actguard) | Policy Engine, Durable Outbox, Consolidated PID 1 Gateway & Sole `12h` Suite Cron | Go 1.27, PostgreSQL/Neon, Managed Serverless Kafka (`ntail.io`), Cloudflare Workers + `GlobalGateDO` | [actguard-console.basespan.workers.dev](https://actguard-console.basespan.workers.dev) |
 | [`JPili/veriledger`](https://github.com/JPili/veriledger) | Cryptographic SHA-256 / Merkle Audit Ledger, gRPC Service & Peppol/ViDA/JP-PINT Validator | Rust (static musl), Tonic gRPC + Axum REST, Neon-to-Kafka Rehydrator, Cloudflare Workers | [veriledger-edge.basespan.workers.dev](https://veriledger-edge.basespan.workers.dev) |
 | [`JPili/actguard-infra-chaos`](https://github.com/JPili/actguard-infra-chaos) | Exogenous Chaos/Eval Engine, Consolidated Render Dockerfile, Helm v3, GCP/AWS OpenTofu & W3C Trace Bench | Python 3.12 FastAPI (pure-HTTP OTLP, `0` `grpcio`), Helm v3, OpenTofu 1.8+, `kind`, `k6`, Cloudflare Workers | [actguard-infra-chaos-edge.basespan.workers.dev](https://actguard-infra-chaos-edge.basespan.workers.dev) |
 

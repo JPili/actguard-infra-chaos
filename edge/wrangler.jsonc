@@ -35,7 +35,7 @@
     }
   ],
   // Suite Cron Ownership: JPili/actguard is the sole owner of the 0 */12 * * *
-  // Aiven Kafka heartbeat cron across the 3-repo suite to prevent duplicate wakeups.
+  // Kafka broker heartbeat cron across the 3-repo suite to prevent duplicate wakeups.
   // edge/src/kafka-heartbeat.ts remains exported and tested for standalone opt-in.
   //
   // Production Origin & Direct Read Secrets (set via `wrangler secret put`):
