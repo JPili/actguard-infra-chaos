@@ -1,4 +1,4 @@
-name: actguard-infra-chaos CI
+name: CI
 
 on:
   push:
