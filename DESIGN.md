@@ -39,7 +39,7 @@ The palette anchors functional clarity on neutral cool platinum and deep ink, re
 - **In-Flight Cerulean** (`--color-inflight-ink`, `#0369A1` / `--color-inflight-bg`, `#E0F2FE` / `--color-inflight-border`, `#7DD3FC`): `IDEMPOTENT REPLAY` badges and active request dispatch badges.
 
 ### Color Discipline
-- **Verdict-Only Chroma:** Semantic green, amber, and crimson inks appear exclusively on state badges, `202` warm-up strips, inline error/success alerts, `[REDACTED]` values, and error trace spans — never as decorative card borders or illustrations.
+- **Verdict-Only Chroma:** Semantic green, amber, and crimson inks appear exclusively on state badges, `202` warm-up strips, inline error/success alerts, `[REDACTED]` values, and error trace spans - never as decorative card borders or illustrations.
 - **Obsidian Isolation:** Dark surface tokens belong solely to the top global control bar so evaluators immediately distinguish global execution context from telemetry data sheets.
 
 ## Typography

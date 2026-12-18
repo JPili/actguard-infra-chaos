@@ -1,5 +1,8 @@
 # ActGuard Infra & Chaos (`actguard-infra-chaos`)
 
+[![CI](https://github.com/JPili/actguard-infra-chaos/actions/workflows/ci.yml/badge.svg)](https://github.com/JPili/actguard-infra-chaos/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Production-grade infrastructure kit, deterministic exogenous chaos/eval engine, Cloudflare Workers edge gateway, and static W3C Trace Waterfall console for the **ActGuard Distributed Suite**.
 
 All local execution, tests, and UI flows run in **standalone `demo` mode** (`standalone_simulator` + in-memory/SQLite ring buffer) with zero external cloud, database, Kafka, or LLM credentials required.
@@ -20,7 +23,7 @@ All local execution, tests, and UI flows run in **standalone `demo` mode** (`sta
 
 ```text
 +-----------------------------------------------------------------------------+
-|  Browser (Static Next.js 15 App Router Console — output: 'export', <50ms)   |
+|  Browser (Static Next.js 15 Console - output: 'export', static edge)        |
 |  - Cross-Console Suite Nav   - 5 Deterministic Presets & 202 Warm-Up FSM    |
 |  - Clickable W3C Waterfall   - Helm / OpenTofu / Docker Artifact Explorer   |
 +--------------------------------------+--------------------------------------+
@@ -43,7 +46,7 @@ All local execution, tests, and UI flows run in **standalone `demo` mode** (`sta
 |  Consolidated 1-Container Render Pod |   |  Neon PostgreSQL (or SQLite sim) |
 |  (docker/Dockerfile <=512MB)         |   |  - otel_spans (<= 5,000 ring)    |
 |  - PID 1: ghcr.io/jpili/actguard     |-->|  - veriledger_events (SHA-256    |
-|  - gRPC/REST: ghcr.io/jpili/veriledger   |    hash chain + advisory lock)   |
+|  - gRPC: ghcr.io/jpili/veriledger    |   |    hash chain + advisory lock)   |
 |  - Lazy FastAPI chaos-engine (1 wkr, |   +----------------------------------+
 |    pure-HTTP OTLP, 0 grpcio, 5m reap)|
 +--------------------------------------+
@@ -70,16 +73,16 @@ flowchart LR
 
 | Path | Purpose |
 | :--- | :--- |
-| `contracts/` | Canonical JSON Schemas (`actguard.v1.json`, `veriledger.v1.json`, `presets.v1.json`), mirrored protobuf contracts (`proto/`), and shared-Neon DDL (`otel_spans.sql`). |
-| `docs/adr/` | Four Architecture Decision Records covering Edge Gate/202, pure-HTTP OTLP/ring buffer, dual-cloud zero-idle OpenTofu, and exogenous oracle/ledger. |
-| `services/chaos-engine/` | FastAPI + Pydantic v2 chaos simulator, exogenous deterministic oracle, SHA-256 hash-chained ledger, pure-HTTP OTLP emitter (`0` `grpcio`), and dual-mode storage. |
-| `edge/` | Cloudflare Workers gateway (`wrangler.jsonc`), Free SQLite `GlobalGateDO`, non-loopback/non-IP origin guard, `2500ms` timeout -> `202`, direct Neon HTTP reads (`/api/spans`, `/api/ledger`, `/api/snapshot`, `/api/ledger/verify`), and exported `kafka-heartbeat.ts` (opt-in standalone; `JPili/actguard` owns the suite's sole `12h` cron). |
-| `web/` | Static Next.js (`output: 'export'`) Chaos & W3C Trace Waterfall Console with cross-console suite navigation strip, `202` polling state machine, and Artifact Explorer. |
-| `charts/actguard/` | Production-hardened Helm v3 chart (`PDB`, `HPA`, default-deny `NetworkPolicy`, non-root `readOnlyRootFilesystem`, OTel Collector). |
-| `infra/gcp/` & `infra/aws/` | Modular OpenTofu 1.8+ IaC with zero-idle GCP constraints (`min_instance_count=0`, `max_instance_count=2`, `cpu_idle=true`) and `tests/*.tftest.hcl` using native `mock_provider` assertions. |
-| `docker/` | Multi-target `<= 512 MB` `Dockerfile`: default `render-consolidated` target pulling real `ghcr.io/jpili/actguard:latest` + `ghcr.io/jpili/veriledger:latest` + lazy-spawned `chaos-engine`, plus self-contained `--target standalone-ci` (with 5-minute idle child reaper) for `kind-chaos` CI and local `docker-compose.yml`. |
+| `contracts/` | Canonical JSON Schemas (`actguard.v1.json`, `veriledger.v1.json`, `presets.v1.json`), mirrored protobufs (`proto/`), and shared-Neon DDL (`otel_spans.sql`). |
+| `docs/adr/` | Four ADRs covering Edge Gate/202, pure-HTTP OTLP ring buffer, dual-cloud zero-idle OpenTofu, and exogenous oracle/ledger design. |
+| `services/chaos-engine/` | FastAPI + Pydantic v2 chaos simulator, deterministic oracle, SHA-256 ledger, pure-HTTP OTLP (`0` `grpcio`), and dual-mode storage. |
+| `edge/` | Cloudflare Workers gateway (`wrangler.jsonc`), `GlobalGateDO`, non-loopback origin guard, `2500ms` -> `202`, direct Neon HTTPS reads, and standalone `kafka-heartbeat.ts`. |
+| `web/` | Static Next.js (`output: 'export'`) Chaos & W3C Trace Waterfall Console with suite nav strip, `202` warm-up FSM, and Artifact Explorer. |
+| `charts/actguard/` | Helm v3 chart (`PDB`, `HPA`, default-deny `NetworkPolicy`, non-root `readOnlyRootFilesystem`, OTel Collector). |
+| `infra/gcp/` & `infra/aws/` | Modular OpenTofu 1.8+ IaC (`min_instance_count=0`, `max_instance_count=2`, `cpu_idle=true`) with native `mock_provider` `tests/*.tftest.hcl`. |
+| `docker/` | Multi-target `<= 512 MB` `Dockerfile`: `render-consolidated` (GHCR `actguard` + `veriledger` + lazy `chaos-engine`) and `--target standalone-ci`. |
 | `benchmarks/` | `k6` load/pod-kill chaos scripts and offline Python benchmark (`bench_local.py`) used by `make bench`. |
-| `.github/workflows/ci.yml` | Full CI matrix: Python, Edge/Web/Playwright, design/edge-config hygiene, Helm/OpenTofu/Checkov/TFLint, container soak (`trivy-action@v0.36.0`), 3-node `kind` pod-kill chaos, and `gitleaks-action@v2.3.9`. |
+| `.github/workflows/ci.yml` | Full CI matrix: Python, Edge/Web/Playwright, hygiene gates, Helm/OpenTofu/Checkov/TFLint, `trivy@v0.36.0`, 3-node `kind` pod-kill, and `gitleaks`. |
 
 ---
 
@@ -144,8 +147,11 @@ PYTHONDONTWRITEBYTECODE=1 services/chaos-engine/.venv/bin/python -B -m uvicorn \
 ## Known Limitations & Non-Goals
 
 - **Local Binary Delegation to CI:** Heavy infrastructure binaries (`docker`, `helm`, `tofu`, `kind`, `kubectl`, `k6`, `tflint`, `checkov`, `trivy`, `gitleaks`, `wrangler`, `go`, `rustc`) are not required on the local workstation; local checks validate structure, schemas, and Python/TypeScript runtime behavior, while binary builds, container soaks, and `kind` cluster chaos execute in GitHub Actions.
+
 - **Simulator vs. Live Cloud Behavior:** In standalone `demo` mode (`target_mode: "standalone_simulator"`), fault injections (`500` bursts, `202` warm-ups, duplicate webhooks, timeouts, tamper probes) execute deterministically in-process and persist to SQLite when `DATABASE_URL` / `NEON_HTTP_URL` is unset. Live multi-pod PostgreSQL `pg_advisory_xact_lock` behavior is verified under the CI 3-node `kind` job.
+
 - **Zero-Idle GCP Constraints:** `infra/gcp/` defaults `enable_ephemeral_gke = false` and Cloud Run `min_instance_count = 0`, `max_instance_count = 2`, `cpu_idle = true` with zero idle Cloud SQL, Cloud NAT, External ALB, or GCE VMs to enforce a `$0.00/mo` steady-state cost floor. Ephemeral Spot GKE bursts are hard-capped at `<= 4h` TTL and `<= $5.00` default (`$8.00` hard cap).
+
 - **Non-Goals:**
   - Does **not** re-implement `ActGuard` or `VeriLedger` core product engines; production consolidation pulls their official GHCR images directly.
   - Does **not** invoke any LLM APIs or agent runtimes; all chaos scenarios and oracle verdicts are 100% exogenous and deterministic.

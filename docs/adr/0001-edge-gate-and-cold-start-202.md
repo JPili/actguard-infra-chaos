@@ -9,7 +9,7 @@ The interactive Chaos & Trace Console (`web/`, static `output: 'export'`) fronts
 
 ## Decision
 
-1. **Cloudflare Workers with Static Assets (`edge/wrangler.jsonc`):** Serve `web/out/` directly from Workers Static Assets (`<50ms` TTFB) and route `/api/*` + `/actguard.v1.ChaosService/*` through the Worker entrypoint rather than Pages Functions, enabling native `[[ratelimits]]` and Durable Objects in one deployable unit.
+1. **Cloudflare Workers with Static Assets (`edge/wrangler.jsonc`):** Serve `web/out/` directly from Workers Static Assets (static edge delivery) and route `/api/*` + `/actguard.v1.ChaosService/*` through the Worker entrypoint rather than Pages Functions, enabling native `[[ratelimits]]` and Durable Objects in one deployable unit.
 2. **Two-Tier Edge Rate Limiting:**
    - Per-IP native `[[ratelimits]]` (`6 req / 60s / IP`) applied strictly to mutating routes (`POST /api/chaos/*`, `POST /api/webhooks/stripe-test`, `POST /actguard.v1.ChaosService/*`), leaving read/poll routes (`/api/readyz`, `/api/chaos/runs/*`, `/api/spans`, `/api/ledger*`) exempt so polling never self-DDoS triggers `429`.
    - Global Free SQLite `GlobalGateDO` (`30 req / 60s` global cap via `gate_hits` SQLite table).

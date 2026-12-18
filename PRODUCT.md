@@ -1,4 +1,4 @@
-# Product Specification — ActGuard Chaos & W3C Trace Console
+# Product Specification - ActGuard Chaos & W3C Trace Console
 
 ## Platform
 
@@ -14,11 +14,11 @@ Infrastructure engineers, site reliability engineers (SREs), and distributed sys
 
 ## Product Purpose
 
-Deliver an instant-load (`<50ms` TTFB from Cloudflare Static Assets) Chaos & W3C Trace Waterfall console (`actguard-infra-chaos`) where operators trigger five deterministic non-LLM chaos/eval presets, observe explicit `202 Accepted` cold-start recovery without 60-second browser fetch hangs, verify exogenous oracle assertions and `veriledger.v1` SHA-256 hash chains, drill down into W3C OpenTelemetry spans (`otel_spans`), and inspect the self-hosting Helm, OpenTofu, and Docker manifests that deploy the stack.
+Deliver an instant-load (served from Cloudflare Static Assets) Chaos & W3C Trace Waterfall console (`actguard-infra-chaos`) where operators trigger five deterministic non-LLM chaos/eval presets, observe explicit `202 Accepted` cold-start recovery without 60-second browser fetch hangs, verify exogenous oracle assertions and `veriledger.v1` SHA-256 hash chains, drill down into W3C OpenTelemetry spans (`otel_spans`), and inspect the self-hosting Helm, OpenTofu, and Docker manifests that deploy the stack.
 
 ## Positioning
 
-Every action in this console speaks canonical `actguard.v1` and `veriledger.v1` wire contracts: single-flight `202` edge-wake and engine-warmup polling, strict `idempotency_key` deduplication proving zero double-writes, deterministic OTel header redaction (`[REDACTED]`), edge-cached Neon Postgres snapshot reads (`<200ms`, zero Render wakes), and side-by-side inspection of the infrastructure manifests that enforce those guarantees.
+Every action in this console speaks canonical `actguard.v1` and `veriledger.v1` wire contracts: single-flight `202` edge-wake and engine-warmup polling, strict `idempotency_key` deduplication proving zero double-writes, deterministic OTel header redaction (`[REDACTED]`), edge-cached Neon Postgres snapshot reads (zero Render wakes), and side-by-side inspection of the infrastructure manifests that enforce those guarantees.
 
 ## Operating Context
 
@@ -44,4 +44,4 @@ Operates in standalone `demo` integrity mode (`target_mode: "standalone_simulato
 1. **Contract-Exact Transparency:** Display real `actguard.v1` and `veriledger.v1` fields, assertion outcomes, SHA-256 chain links, and `[REDACTED]` headers without decorative abstraction.
 2. **Non-Blocking Cold-Start Honesty:** Never mask cold starts behind frozen spinners; make `202` retry timing, attempt counts, and cancellation immediately actionable.
 3. **Signal-First Traceability:** Present nanosecond timings, trace/span IDs, and digest hashes in tabular monospace (`tabular-nums`) with parent-child causality immediately visible.
-4. **Zero-Dependency Static Resilience:** Ship a lean, keyboard-accessible static export (`<50ms` TTFB, zero remote fonts, zero heavy UI kits) that works cleanly online or offline.
+4. **Zero-Dependency Static Resilience:** Ship a lean, keyboard-accessible static export (static edge delivery, zero remote fonts, zero heavy UI kits) that works cleanly online or offline.
