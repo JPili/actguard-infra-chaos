@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import logging
 import math
@@ -138,6 +139,20 @@ def _parse_json_each_row(raw_output: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _validated_seed_parquet_literal() -> str:
+    resolved_seed = find_seed_parquet_path().resolve()
+    contracts_root = find_contracts_dir().resolve()
+    seed_str = str(resolved_seed)
+    if (
+        not resolved_seed.is_file()
+        or resolved_seed.suffix != ".parquet"
+        or not resolved_seed.is_relative_to(contracts_root)
+        or any(ch in seed_str for ch in ("'", "\\", ";", "\n", "\r"))
+    ):
+        raise ValueError(f"Invalid Parquet seed path: {seed_str}")
+    return f"'{seed_str}'"
+
+
 def _run_chdb_sync(
     *,
     query_id: ChdbQueryId,
@@ -145,15 +160,18 @@ def _run_chdb_sync(
     chdb_data_dir: str,
 ) -> list[dict[str, Any]]:
     """Lazily import chdb, seed /tmp/chdb if empty, and run parameterized JSONEachRow query."""
+    if not SERVICE_NAME_RE.match(service_name):
+        raise ValueError("service_name must match ^[a-zA-Z0-9._-]{0,64}$")
+
     # Lazy import inside handler path so --memory=512m standalone-ci never loads chdb at startup.
-    from chdb import session as chdb_session  # type: ignore[import-not-found]
+    chdb_session = importlib.import_module("chdb.session")
 
     data_path = Path(chdb_data_dir)
     if data_path.exists() and _dir_size_bytes(data_path) > CHDB_MAX_DISK_BYTES:
         shutil.rmtree(data_path, ignore_errors=True)
     data_path.mkdir(parents=True, exist_ok=True)
 
-    seed_path = str(find_seed_parquet_path())
+    seed_literal = _validated_seed_parquet_literal()
     ddl_statements = find_clickhouse_ddl_statements()
 
     sess = chdb_session.Session(path=str(data_path))
@@ -164,20 +182,17 @@ def _run_chdb_sync(
         count_rows = _parse_json_each_row(count_raw)
         existing_count = int(count_rows[0].get("cnt", 0)) if count_rows else 0
         if existing_count == 0:
-            sess.query(
+            insert_parts = (
                 "INSERT INTO actguard_otel_spans "
                 "SELECT trace_id, span_id, parent_span_id, name, service_name, "
                 "status_code, attributes, start_time_ns, duration_ns, created_at "
-                "FROM file({seed_path:String}, Parquet)",
-                params={"seed_path": seed_path},
+                "FROM file(",
+                seed_literal,
+                ", Parquet)",
             )
-        raw_out = str(
-            sess.query(
-                QUERY_SQL[query_id],
-                "JSONEachRow",
-                params={"service_name": service_name},
-            )
-        )
+            sess.query("".join(insert_parts))
+        sess.query(f"SET param_service_name = '{service_name}'")
+        raw_out = str(sess.query(QUERY_SQL[query_id], "JSONEachRow"))
         return _parse_json_each_row(raw_out)
     finally:
         close_fn = getattr(sess, "close", None)
@@ -363,7 +378,7 @@ async def execute_chdb_query(
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         return "chdb", elapsed_ms, rows
     except Exception as exc:
-        logger.debug("chdb execution unavailable, falling back: %s", exc)
+        logger.warning("chdb execution unavailable, falling back: %s", exc)
 
     # Tier 2: Single-binary clickhouse local subprocess
     ch_start = time.perf_counter()
@@ -376,7 +391,7 @@ async def execute_chdb_query(
             elapsed_ms = round((time.perf_counter() - ch_start) * 1000.0, 2)
             return "clickhouse-local", elapsed_ms, ch_rows
     except Exception as exc:
-        logger.debug("clickhouse-local unavailable, falling back to edge-sim: %s", exc)
+        logger.warning("clickhouse-local unavailable, falling back to edge-sim: %s", exc)
 
     # Tier 3: Deterministic in-process analytical parity
     sim_start = time.perf_counter()

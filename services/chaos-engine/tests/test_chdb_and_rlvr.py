@@ -148,7 +148,7 @@ async def test_chdb_mock_module_parameterized_execution(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    captured_params: list[dict[str, Any] | None] = []
+    captured_queries: list[tuple[str, str]] = []
 
     class FakeSession:
         def __init__(self, path: str) -> None:
@@ -158,13 +158,11 @@ async def test_chdb_mock_module_parameterized_execution(
             self,
             sql: str,
             output_format: str = "CSV",
-            params: dict[str, Any] | None = None,
         ) -> str:
-            _ = output_format
-            captured_params.append(params)
+            captured_queries.append((sql, output_format))
             if "SELECT count()" in sql:
-                return '{"cnt": 1300}\n'
-            if "CREATE " in sql or "INSERT " in sql:
+                return '{"cnt": 0}\n'
+            if "CREATE " in sql or "INSERT " in sql or sql.startswith("SET "):
                 return ""
             return '{"service_name": "veriledger", "status_code": "OK", "total_spans": 100}\n'
 
@@ -186,7 +184,13 @@ async def test_chdb_mock_module_parameterized_execution(
     )
     assert engine == "chdb"
     assert rows == [{"service_name": "veriledger", "status_code": "OK", "total_spans": 100}]
-    assert {"service_name": "veriledger"} in captured_params
+    sqls = [sql for sql, _ in captured_queries]
+    assert any(
+        "INSERT INTO actguard_otel_spans" in s and "actguard_otel_spans_seed.parquet" in s
+        for s in sqls
+    )
+    assert "SET param_service_name = 'veriledger'" in sqls
+    assert any("{service_name:String}" in s for s in sqls)
 
 
 async def test_rlvr_endpoint_and_deterministic_binary_reward() -> None:
