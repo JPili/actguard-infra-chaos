@@ -149,7 +149,19 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
       "preset-http-500-burst",
     );
 
-    // 5. Verify Tab navigation works across controls
+    // 5. Verify runtime pill, chDB Q1..Q4, RLVR binary grader, and Signed U4/U2a-CRJ workbench tabs
+    await expect(page.getByTestId("runtime-pill")).toContainText("OFFLINE SIMULATOR");
+    await expect(page.getByTestId("eval-analytics-workbench")).toBeVisible();
+    await expect(page.getByTestId("chdb-panel")).toContainText("edge-sim");
+    await page.getByTestId("workbench-tab-rlvr").click();
+    await page.getByTestId("run-rlvr-btn").click();
+    await expect(page.getByTestId("rlvr-reward-badge")).toContainText("reward = 1");
+    await page.getByTestId("workbench-tab-signed").click();
+    await expect(page.getByTestId("signed-benchmarks-panel")).toContainText(
+      "c3-standard-4",
+    );
+
+    // 6. Verify Tab navigation works across controls
     await page.keyboard.press("Tab");
     const hasFocusedElement = await page.evaluate(
       () => document.activeElement !== document.body,

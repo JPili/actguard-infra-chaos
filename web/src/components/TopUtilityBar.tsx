@@ -2,12 +2,15 @@
 
 import React from "react";
 import type { RunnerLifecycleStatus, TransportMode } from "@/lib/api-client";
+import type { DemoRuntimeMode } from "@/lib/contracts";
 import { ChevronDownIcon, ReplayIcon, ShieldCheckIcon } from "./Icons";
 
 interface TopUtilityBarProps {
   traceparent: string;
   transportMode: TransportMode;
   onTransportModeChange: (mode: TransportMode) => void;
+  demoRuntime: DemoRuntimeMode;
+  fallbackReason: string | null;
   ringCount: number;
   ledgerCount: number;
   status: RunnerLifecycleStatus;
@@ -15,10 +18,19 @@ interface TopUtilityBarProps {
   onResetBaseline: () => void;
 }
 
+const RUNTIME_LABELS: Record<DemoRuntimeMode, string> = {
+  "live-origin": "LIVE ORIGIN",
+  "warming-up": "WARMING UP (202)",
+  "edge-fallback": "EDGE FALLBACK",
+  "offline-simulator": "OFFLINE SIMULATOR",
+};
+
 export function TopUtilityBar({
   traceparent,
   transportMode,
   onTransportModeChange,
+  demoRuntime,
+  fallbackReason,
   ringCount,
   ledgerCount,
   status,
@@ -28,7 +40,10 @@ export function TopUtilityBar({
   const dotClass =
     status === "error" || !chainIntact
       ? "status-dot status-dot--err"
-      : status === "warming_up" || status === "requesting"
+      : status === "warming_up" ||
+          status === "requesting" ||
+          demoRuntime === "warming-up" ||
+          demoRuntime === "edge-fallback"
         ? "status-dot status-dot--warn"
         : "status-dot status-dot--ok";
 
@@ -66,10 +81,24 @@ export function TopUtilityBar({
             </span>
           </span>
 
-          <span className="snapshot-chip">
+          <span
+            className="snapshot-chip"
+            data-testid="runtime-pill"
+            data-runtime={demoRuntime}
+            title={
+              fallbackReason
+                ? `X-Demo-Runtime: ${demoRuntime} (${fallbackReason})`
+                : `X-Demo-Runtime: ${demoRuntime}`
+            }
+          >
             <span className={dotClass} aria-hidden="true" />
+            <span>Runtime:</span>
+            <strong>{RUNTIME_LABELS[demoRuntime]}</strong>
+          </span>
+
+          <span className="snapshot-chip">
             <span>Gate:</span>
-            <strong>6/60s IP · 30/60s DO</strong>
+            <strong>6/60s IP · 300/day DO</strong>
           </span>
 
           <span className="snapshot-chip">

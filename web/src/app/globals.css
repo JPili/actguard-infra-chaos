@@ -680,6 +680,10 @@ a {
   max-width: 420px;
 }
 
+.field-group--small {
+  flex: 0 1 140px;
+}
+
 .field-label {
   display: block;
   font-size: var(--text-xs);
@@ -1305,6 +1309,30 @@ a {
   font-weight: 600;
   color: var(--color-ink-primary);
   word-break: break-all;
+}
+
+.signed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.signed-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-hover);
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .signed-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Tablet Breakpoint (1120px) */

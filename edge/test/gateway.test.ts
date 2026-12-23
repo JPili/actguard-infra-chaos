@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, {
   buildEdgeSpan,
   computeCanonicalLedgerHash,
+  resetL1CacheForTests,
   resolveNeonHttpConfig,
   resolveOtlpTracesUrl,
 } from "../src/index";
@@ -44,6 +45,7 @@ describe("ActGuard Edge Gateway", () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
+    resetL1CacheForTests();
     installMockDefaultCache();
   });
 
@@ -754,15 +756,32 @@ describe("ActGuard Edge Gateway", () => {
     );
     expect(liveConfigResp.status).toBe(500);
 
-    // Rejects invalid HMAC signature with 401
+    // Rejects missing/invalid HMAC signatures with 401 BEFORE RL_IP so unsigned floods cannot exhaust RL_IP
     const { env } = createTestEdgeEnv({
       STRIPE_TEST_WEBHOOK_SECRET: "whsec_test_demo_001",
     });
+    for (let i = 0; i < 8; i++) {
+      const missingSig = await worker.fetch(
+        new Request("https://actguard.example.com/api/webhooks/stripe-test", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "cf-connecting-ip": "198.51.100.222",
+          },
+          body: payload,
+        }),
+        env,
+        ctx,
+      );
+      expect(missingSig.status).toBe(401);
+    }
+
     const badSigResp = await worker.fetch(
       new Request("https://actguard.example.com/api/webhooks/stripe-test", {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          "cf-connecting-ip": "198.51.100.222",
           "stripe-signature": "t=1700000000,v1=" + "b".repeat(64),
         },
         body: payload,
@@ -772,7 +791,7 @@ describe("ActGuard Edge Gateway", () => {
     );
     expect(badSigResp.status).toBe(401);
 
-    // Accepts valid whsec_test_* HMAC signature even cross-site
+    // Accepts valid whsec_test_* HMAC signature even cross-site from same IP (RL_IP was not exhausted)
     const validSig = await computeStripeTestSignatureHeader(
       payload,
       "whsec_test_demo_001",
@@ -784,6 +803,7 @@ describe("ActGuard Edge Gateway", () => {
         headers: {
           "content-type": "application/json",
           "sec-fetch-site": "cross-site",
+          "cf-connecting-ip": "198.51.100.222",
           "stripe-signature": validSig,
         },
         body: payload,
@@ -1238,5 +1258,278 @@ describe("ActGuard Edge Gateway", () => {
     expect(failResp.status).toBe(502);
     const failBody = (await failResp.json()) as { error_code: string };
     expect(failBody.error_code).toBe("NEON_HTTP_ERROR");
+  });
+
+  it("wires GET /api/analytics/chdb and POST /api/evals/rlvr with Tier-2 edge-sim fallback and pre-Neon 11.5h/d & KV checks", async () => {
+    const { env, sql, kvStore, doCtx } = createTestEdgeEnv({
+      NEON_HTTP_URL: "https://ep-demo.us-east-2.aws.neon.tech/sql",
+    });
+    const ctx = new MockExecutionContext();
+
+    // 1. Live proxy for GET /api/analytics/chdb & POST /api/evals/rlvr
+    let neonCalled = false;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.includes("neon.tech")) {
+        neonCalled = true;
+      }
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      if (u.includes("/v1/analytics/chdb")) {
+        return new Response(
+          JSON.stringify({ query: "Q1", engine: "chdb", elapsed_ms: 4.1, rows: [{ ok: true }] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.includes("/v1/evals/rlvr")) {
+        return new Response(
+          JSON.stringify({ reward: 1, passed_cases: 10, total_cases: 10 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const chdbLive = await worker.fetch(
+      new Request("https://actguard.example.com/api/analytics/chdb?query=Q1&service_name=chaos-engine"),
+      env,
+      ctx,
+    );
+    expect(chdbLive.status).toBe(200);
+    expect(chdbLive.headers.get("x-demo-runtime")).toBe("live-origin");
+    expect(((await chdbLive.json()) as { engine: string }).engine).toBe("chdb");
+
+    const rlvrLive = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({ preset_id: "preset-http-500-burst", cases: 10 }),
+        { "cf-connecting-ip": "198.51.100.88" },
+        "https://actguard.example.com/api/evals/rlvr",
+      ),
+      env,
+      ctx,
+    );
+    expect(rlvrLive.status).toBe(200);
+    expect(((await rlvrLive.json()) as { reward: number }).reward).toBe(1);
+
+    // 2. 11.5h/d Neon awake cap blocks Neon BEFORE queryNeonHttp
+    const today = new Date().toISOString().slice(0, 10);
+    sql.neonAwake.set(today, { utc_date: today, last_hit_ms: Date.now(), awake_ms: 41_400_000 });
+    const cappedSnap = await worker.fetch(
+      new Request("https://actguard.example.com/api/snapshot"),
+      env,
+      ctx,
+    );
+    expect(cappedSnap.status).toBe(200);
+    expect(cappedSnap.headers.get("x-fallback-reason")).toBe("neon-awake-cap");
+    expect(neonCalled).toBe(false);
+
+    // 3. FORCE_EDGE_FALLBACK=true serves Tier-2 edge-sim for chdb & rlvr
+    kvStore.set("FORCE_EDGE_FALLBACK", "true");
+    const chdbFb = await worker.fetch(
+      new Request("https://actguard.example.com/api/analytics/chdb?query=Q2"),
+      env,
+      ctx,
+    );
+    expect(chdbFb.status).toBe(200);
+    expect(chdbFb.headers.get("x-demo-runtime")).toBe("edge-fallback");
+    expect(chdbFb.headers.get("x-fallback-reason")).toBe("kv-force");
+    expect(((await chdbFb.json()) as { engine: string }).engine).toBe("edge-sim");
+
+    const rlvrFb = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({ preset_id: "preset-http-500-burst", cases: 12 }),
+        { "cf-connecting-ip": "198.51.100.89" },
+        "https://actguard.example.com/api/evals/rlvr",
+      ),
+      env,
+      ctx,
+    );
+    expect(rlvrFb.status).toBe(200);
+    expect(rlvrFb.headers.get("x-demo-runtime")).toBe("edge-fallback");
+    expect((await rlvrFb.json()) as { passed_cases: number }).toEqual({
+      reward: 1,
+      passed_cases: 12,
+      total_cases: 12,
+    });
+
+    // 4. App 403 JSON passes through; Cloud Run HTML 403 on /readyz trips billing_paused immediately
+    kvStore.delete("FORCE_EDGE_FALLBACK");
+    sql.neonAwake.clear();
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response("<html>403 Cloud Run Billing Paused</html>", {
+          status: 403,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response(JSON.stringify({ error: "four_eyes_violation" }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const app403 = await worker.fetch(
+      new Request("https://actguard.example.com/api/analytics/chdb?query=Q1"),
+      env,
+      ctx,
+    );
+    expect(app403.status).toBe(403);
+    expect(((await app403.json()) as { error: string }).error).toBe("four_eyes_violation");
+
+    // Cold-start /api/readyz hitting Cloud Run 403 immediately trips billing_paused -> Tier-2 200
+    const { env: coldEnv, doCtx: coldDoCtx } = createTestEdgeEnv();
+    const readyPaused = await worker.fetch(
+      new Request("https://actguard.example.com/api/readyz"),
+      coldEnv,
+      ctx,
+    );
+    await coldDoCtx.flush();
+    expect(readyPaused.status).toBe(200);
+    expect(readyPaused.headers.get("x-fallback-reason")).toBe("billing-paused-403");
+  });
+
+  it("enforces separate 60/60s GET vs 6/60s mutation buckets, 300/day DO cap, 402/404 fail-fast, and 100% KV fallback across routes", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), { status: 200 });
+      }
+      if (u.includes("/v1/analytics/chdb")) {
+        return new Response(JSON.stringify({ query: "Q1", engine: "chdb", elapsed_ms: 1.5, rows: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const { env, sql, kvStore } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    // 1. Exhaust 6/60s mutation limiter -> GET /api/analytics/chdb remains 200
+    for (let i = 0; i < 6; i++) {
+      const ok = await worker.fetch(
+        makeChaosRequest(
+          JSON.stringify({ preset_id: "preset-http-500-burst", idempotency_key: `idem-sep-${i}` }),
+          { "cf-connecting-ip": "198.51.100.161" },
+        ),
+        env,
+        ctx,
+      );
+      expect(ok.status).toBe(200);
+    }
+    const mut429 = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({ preset_id: "preset-http-500-burst", idempotency_key: "idem-sep-7" }),
+        { "cf-connecting-ip": "198.51.100.161" },
+      ),
+      env,
+      ctx,
+    );
+    expect(mut429.status).toBe(429);
+
+    const getAfterMut = await worker.fetch(
+      new Request("https://actguard.example.com/api/analytics/chdb?query=Q1", {
+        headers: { "cf-connecting-ip": "198.51.100.161" },
+      }),
+      env,
+      ctx,
+    );
+    expect(getAfterMut.status).toBe(200);
+
+    // 2. 60/60s GET limiter via DO read_rate_window -> 61st returns 429 READ_RATE_LIMITED
+    for (let i = 0; i < 60; i++) {
+      const g = await worker.fetch(
+        new Request("https://actguard.example.com/api/analytics/chdb?query=Q1", {
+          headers: { "cf-connecting-ip": "198.51.100.162" },
+        }),
+        env,
+        ctx,
+      );
+      expect(g.status).toBe(200);
+    }
+    const get61 = await worker.fetch(
+      new Request("https://actguard.example.com/api/analytics/chdb?query=Q1", {
+        headers: { "cf-connecting-ip": "198.51.100.162" },
+      }),
+      env,
+      ctx,
+    );
+    expect(get61.status).toBe(429);
+    expect(get61.headers.get("retry-after")).toBe("60");
+    expect(((await get61.json()) as { error_code: string }).error_code).toBe("READ_RATE_LIMITED");
+
+    // 3. 300/UTC-day DO write quota triggers Tier-2 daily-write-cap HTTP 200
+    const today = new Date().toISOString().slice(0, 10);
+    sql.dailyQuota.set(today, 300);
+    const hitsBeforeDaily = fetchSpy.mock.calls.length;
+    const dailyCapResp = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({ preset_id: "preset-http-500-burst", idempotency_key: "idem-daily-cap" }),
+        { "cf-connecting-ip": "198.51.100.163" },
+      ),
+      env,
+      ctx,
+    );
+    expect(dailyCapResp.status).toBe(200);
+    expect(dailyCapResp.headers.get("x-fallback-reason")).toBe("daily-write-cap");
+    expect(fetchSpy.mock.calls.length).toBe(hitsBeforeDaily);
+
+    // 4. 402 and non-JSON 404 fail-fast on direct proxy to Tier-2 HTTP 200
+    for (const statusCode of [402, 404] as const) {
+      sql.billingState = null;
+      globalThis.fetch = vi.fn(async () =>
+        new Response(`<html>${statusCode}</html>`, {
+          status: statusCode,
+          headers: { "content-type": "text/html" },
+        }),
+      ) as unknown as typeof fetch;
+
+      const r = await worker.fetch(
+        new Request("https://actguard.example.com/api/ledger/verify", {
+          headers: { "cf-connecting-ip": "198.51.100.164" },
+        }),
+        env,
+        ctx,
+      );
+      expect(r.status).toBe(200);
+      expect(r.headers.get("x-fallback-reason")).toBe("billing-paused-403");
+    }
+
+    // 5. FORCE_EDGE_FALLBACK=true serves 100% HTTP 200 across all endpoints with 0 Neon/origin fetches
+    const zeroSpy = vi.fn(async () => new Response("unexpected", { status: 500 }));
+    globalThis.fetch = zeroSpy as unknown as typeof fetch;
+    kvStore.set("FORCE_EDGE_FALLBACK", "true");
+    for (const p of [
+      "/api/healthz",
+      "/api/readyz",
+      "/api/snapshot",
+      "/api/spans",
+      "/api/ledger",
+      "/api/ledger/verify",
+      "/api/analytics/chdb?query=Q4",
+      "/api/chaos/runs/idem-kv-1",
+    ]) {
+      const r = await worker.fetch(new Request(`https://actguard.example.com${p}`), env, ctx);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("x-fallback-reason")).toBe("kv-force");
+    }
+    const mutKv = await worker.fetch(
+      makeChaosRequest(
+        JSON.stringify({ preset_id: "preset-http-500-burst", idempotency_key: "idem-kv-mut" }),
+        { "cf-connecting-ip": "198.51.100.165" },
+      ),
+      env,
+      ctx,
+    );
+    expect(mutKv.status).toBe(200);
+    expect(mutKv.headers.get("x-fallback-reason")).toBe("kv-force");
+    expect(zeroSpy).not.toHaveBeenCalled();
   });
 });

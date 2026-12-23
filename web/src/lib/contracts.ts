@@ -166,3 +166,43 @@ export interface ManifestIndex {
   total: number;
   manifests: ManifestIndexItem[];
 }
+
+export type DemoRuntimeMode =
+  | "live-origin"
+  | "edge-fallback"
+  | "warming-up"
+  | "offline-simulator";
+
+export type ChdbQueryId = "Q1" | "Q2" | "Q3" | "Q4";
+export type AnalyticsEngineName = "chdb" | "clickhouse-local" | "edge-sim";
+
+export interface ChdbAnalyticsResponse {
+  query: ChdbQueryId;
+  engine: AnalyticsEngineName;
+  elapsed_ms: number;
+  rows: Array<Record<string, unknown>>;
+}
+
+export interface RlvrEvalRequest {
+  preset_id: PresetId;
+  seed?: number;
+  cases?: number;
+}
+
+export interface RlvrEvalResponse {
+  reward: 0 | 1;
+  passed_cases: number;
+  total_cases: number;
+  failed_invariant?: string;
+  trace_diff?: Record<string, unknown>;
+}
+
+export interface SignedBenchmarkSpec {
+  id: "u4" | "u2a-crj";
+  title: string;
+  topology: string;
+  guardrail: string;
+  artifact_path: string;
+  checksum_manifest: string;
+  status: "pending_signed_run";
+}

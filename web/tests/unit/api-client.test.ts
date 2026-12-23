@@ -3,8 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   executeChaosRun,
+  executeRlvrEval,
   fetchLiveSnapshot,
   OfflineChaosSimulator,
+  parseDemoRuntimeHeaders,
+  queryChdbAnalytics,
   type ChaosRunnerState,
 } from "../../src/lib/api-client";
 import { PRESET_IDS } from "../../src/lib/contracts";
@@ -436,5 +439,86 @@ describe("OfflineChaosSimulator", () => {
     if (warmOutcome.kind === "warming_up") {
       expect(warmOutcome.warmup.phase).toBe("edge_wake");
     }
+  });
+
+  it("supports chDB Q1..Q4 analytics, RLVR binary grader, and X-Demo-Runtime header parsing", async () => {
+    const sim = new OfflineChaosSimulator();
+    for (const q of ["Q1", "Q2", "Q3", "Q4"] as const) {
+      const res = sim.queryChdb(q, "chaos-engine");
+      expect(res.query).toBe(q);
+      expect(res.engine).toBe("edge-sim");
+      expect(res.rows.length).toBeGreaterThan(0);
+    }
+
+    const rlvrOffline = sim.runRlvr({
+      preset_id: "preset-http-500-burst",
+      seed: 42,
+      cases: 12,
+    });
+    expect(rlvrOffline).toEqual({
+      reward: 1,
+      passed_cases: 12,
+      total_cases: 12,
+    });
+
+    const parsed = parseDemoRuntimeHeaders(
+      new Headers({
+        "X-Demo-Runtime": "edge-fallback",
+        "X-Fallback-Reason": "kv-force",
+      }),
+    );
+    expect(parsed).toEqual({
+      runtime: "edge-fallback",
+      fallbackReason: "kv-force",
+    });
+
+    const chdbLive = await queryChdbAnalytics(
+      { query: "Q1", serviceName: "chaos-engine" },
+      {
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              query: "Q1",
+              engine: "chdb",
+              elapsed_ms: 4.2,
+              rows: [{ service_name: "chaos-engine", total_spans: 100 }],
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "x-demo-runtime": "live-origin",
+              },
+            },
+          ),
+      },
+    );
+    expect(chdbLive.data.engine).toBe("chdb");
+    expect(chdbLive.demoRuntime).toBe("live-origin");
+
+    const rlvrLive = await executeRlvrEval(
+      { preset_id: "preset-http-500-burst", seed: 42, cases: 10 },
+      {
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              reward: 1,
+              passed_cases: 10,
+              total_cases: 10,
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "x-demo-runtime": "edge-fallback",
+                "x-fallback-reason": "daily-write-cap",
+              },
+            },
+          ),
+      },
+    );
+    expect(rlvrLive.data.reward).toBe(1);
+    expect(rlvrLive.demoRuntime).toBe("edge-fallback");
+    expect(rlvrLive.fallbackReason).toBe("daily-write-cap");
   });
 });

@@ -260,3 +260,40 @@ class LedgerVerifyResponse(BaseModel):
     chain_intact: bool
     head_hash: Sha256DigestStr
     broken_at_seq: int | None = Field(default=None, ge=1)
+
+
+ChdbQueryId = Literal["Q1", "Q2", "Q3", "Q4"]
+AnalyticsEngineName = Literal["chdb", "clickhouse-local", "edge-sim"]
+
+
+class ChdbAnalyticsResponse(BaseModel):
+    """GET /v1/analytics/chdb analytical response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: ChdbQueryId
+    engine: AnalyticsEngineName
+    elapsed_ms: float = Field(ge=0.0)
+    rows: list[dict[str, Any]]
+
+
+class RlvrEvalRequest(BaseModel):
+    """POST /v1/evals/rlvr request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preset_id: PresetId
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    cases: int = Field(default=25, ge=1, le=200)
+
+
+class RlvrEvalResponse(BaseModel):
+    """POST /v1/evals/rlvr binary oracle reward payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reward: Literal[0, 1]
+    passed_cases: int = Field(ge=0)
+    total_cases: int = Field(ge=1)
+    failed_invariant: str | None = None
+    trace_diff: dict[str, Any] | None = None

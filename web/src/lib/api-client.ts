@@ -1,12 +1,17 @@
 import type {
   ChaosRunRequest,
   ChaosRunResponse,
+  ChdbAnalyticsResponse,
+  ChdbQueryId,
+  DemoRuntimeMode,
   ErrorEnvelope,
   LedgerEvent,
   LedgerListResponse,
   LedgerVerifyResponse,
   OtelSpan,
   PresetId,
+  RlvrEvalRequest,
+  RlvrEvalResponse,
   SpansListResponse,
   WarmupAcceptedResponse,
 } from "./contracts";
@@ -53,6 +58,27 @@ export interface ChaosRunnerState {
   ledger: LedgerEvent[];
   chainIntact: boolean;
   error: string | null;
+  demoRuntime?: DemoRuntimeMode;
+  fallbackReason?: string | null;
+}
+
+const VALID_DEMO_RUNTIMES = new Set<DemoRuntimeMode>([
+  "live-origin",
+  "edge-fallback",
+  "warming-up",
+  "offline-simulator",
+]);
+
+export function parseDemoRuntimeHeaders(headers: Headers): {
+  runtime: DemoRuntimeMode | null;
+  fallbackReason: string | null;
+} {
+  const rawRuntime = headers.get("x-demo-runtime")?.trim().toLowerCase() ?? "";
+  const runtime = VALID_DEMO_RUNTIMES.has(rawRuntime as DemoRuntimeMode)
+    ? (rawRuntime as DemoRuntimeMode)
+    : null;
+  const fallbackReason = headers.get("x-fallback-reason")?.trim() || null;
+  return { runtime, fallbackReason };
 }
 
 export interface RunChaosOptions {
@@ -286,6 +312,7 @@ export async function executeChaosRun(
 
   try {
     let response = await postRun();
+    let runtimeMeta = parseDemoRuntimeHeaders(response.headers);
     let attemptCount = 0;
 
     while (response.status === 202) {
@@ -295,6 +322,8 @@ export async function executeChaosRun(
       if (attemptCount > maxAttempts) {
         return emit({
           status: "error",
+          demoRuntime: runtimeMeta.runtime ?? "warming-up",
+          fallbackReason: runtimeMeta.fallbackReason,
           error: `Warm-up exceeded max ${maxAttempts} attempts (phase=${warmup.phase}) without readiness`,
         });
       }
@@ -311,6 +340,8 @@ export async function executeChaosRun(
         retryAfterMs,
         remainingMs: retryAfterMs,
         traceId: warmup.trace_id || traceId,
+        demoRuntime: runtimeMeta.runtime ?? "warming-up",
+        fallbackReason: runtimeMeta.fallbackReason,
       });
 
       await sleepImpl(retryAfterMs, options.signal);
@@ -329,6 +360,7 @@ export async function executeChaosRun(
           timeoutMs,
           options.signal,
         );
+        runtimeMeta = parseDemoRuntimeHeaders(readyResp.headers);
 
         if (readyResp.status === 202) {
           response = readyResp;
@@ -338,6 +370,8 @@ export async function executeChaosRun(
           const errPayload = await readyResp.json().catch(() => null);
           return emit({
             status: "error",
+            demoRuntime: runtimeMeta.runtime ?? undefined,
+            fallbackReason: runtimeMeta.fallbackReason,
             error: parseErrorMessage(errPayload, readyResp.status),
           });
         }
@@ -347,6 +381,7 @@ export async function executeChaosRun(
         if (readyBody.ready) {
           // Edge is now ready: replay POST /api/chaos/run once with exact same idempotency_key
           response = await postRun();
+          runtimeMeta = parseDemoRuntimeHeaders(response.headers);
           continue;
         }
         // Still waking; re-enter loop via synthetic 202 response
@@ -372,6 +407,7 @@ export async function executeChaosRun(
           timeoutMs,
           options.signal,
         );
+        runtimeMeta = parseDemoRuntimeHeaders(response.headers);
       }
     }
 
@@ -379,6 +415,8 @@ export async function executeChaosRun(
       const errPayload = await response.json().catch(() => null);
       return emit({
         status: "error",
+        demoRuntime: runtimeMeta.runtime ?? undefined,
+        fallbackReason: runtimeMeta.fallbackReason,
         error: parseErrorMessage(errPayload, response.status),
       });
     }
@@ -431,6 +469,8 @@ export async function executeChaosRun(
       spans,
       ledger,
       chainIntact,
+      demoRuntime: runtimeMeta.runtime ?? "live-origin",
+      fallbackReason: runtimeMeta.fallbackReason,
       error: null,
     });
   } catch (err) {
@@ -457,8 +497,18 @@ export interface LiveSnapshotResponse {
 }
 
 export type LiveSnapshotOutcome =
-  | { kind: "ok"; snapshot: LiveSnapshotResponse }
-  | { kind: "warming_up"; warmup: WarmupAcceptedResponse }
+  | {
+      kind: "ok";
+      snapshot: LiveSnapshotResponse;
+      demoRuntime: DemoRuntimeMode | null;
+      fallbackReason: string | null;
+    }
+  | {
+      kind: "warming_up";
+      warmup: WarmupAcceptedResponse;
+      demoRuntime: DemoRuntimeMode | null;
+      fallbackReason: string | null;
+    }
   | { kind: "error"; message: string };
 
 export async function fetchLiveSnapshot(
@@ -480,22 +530,116 @@ export async function fetchLiveSnapshot(
       timeoutMs,
       options.signal,
     );
+    const runtimeMeta = parseDemoRuntimeHeaders(resp.headers);
     if (resp.status === 202) {
       const warmup = (await resp.json()) as WarmupAcceptedResponse;
-      return { kind: "warming_up", warmup };
+      return {
+        kind: "warming_up",
+        warmup,
+        demoRuntime: runtimeMeta.runtime ?? "warming-up",
+        fallbackReason: runtimeMeta.fallbackReason,
+      };
     }
     if (!resp.ok) {
       const errPayload = await resp.json().catch(() => null);
       return { kind: "error", message: parseErrorMessage(errPayload, resp.status) };
     }
     const snapshot = (await resp.json()) as LiveSnapshotResponse;
-    return { kind: "ok", snapshot };
+    return {
+      kind: "ok",
+      snapshot,
+      demoRuntime: runtimeMeta.runtime ?? "live-origin",
+      fallbackReason: runtimeMeta.fallbackReason,
+    };
   } catch (err) {
     return {
       kind: "error",
       message: err instanceof Error ? err.message : "Failed to load live snapshot",
     };
   }
+}
+
+export async function queryChdbAnalytics(
+  params: { query: ChdbQueryId; serviceName?: string },
+  options: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+    perHopTimeoutMs?: number;
+  } = {},
+): Promise<{
+  data: ChdbAnalyticsResponse;
+  demoRuntime: DemoRuntimeMode | null;
+  fallbackReason: string | null;
+}> {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.perHopTimeoutMs ?? PER_HOP_TIMEOUT_MS;
+  const qs = new URLSearchParams({ query: params.query });
+  if (params.serviceName) {
+    qs.set("service_name", params.serviceName);
+  }
+  const resp = await fetchHop(
+    fetchImpl,
+    `${baseUrl}/api/analytics/chdb?${qs.toString()}`,
+    { method: "GET", headers: { accept: "application/json" } },
+    timeoutMs,
+    options.signal,
+  );
+  const runtimeMeta = parseDemoRuntimeHeaders(resp.headers);
+  if (!resp.ok) {
+    const errPayload = await resp.json().catch(() => null);
+    throw new Error(parseErrorMessage(errPayload, resp.status));
+  }
+  const data = (await resp.json()) as ChdbAnalyticsResponse;
+  return {
+    data,
+    demoRuntime: runtimeMeta.runtime,
+    fallbackReason: runtimeMeta.fallbackReason,
+  };
+}
+
+export async function executeRlvrEval(
+  request: RlvrEvalRequest,
+  options: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+    perHopTimeoutMs?: number;
+  } = {},
+): Promise<{
+  data: RlvrEvalResponse;
+  demoRuntime: DemoRuntimeMode | null;
+  fallbackReason: string | null;
+}> {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = options.perHopTimeoutMs ?? PER_HOP_TIMEOUT_MS;
+  const resp = await fetchHop(
+    fetchImpl,
+    `${baseUrl}/api/evals/rlvr`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify(request),
+    },
+    timeoutMs,
+    options.signal,
+  );
+  const runtimeMeta = parseDemoRuntimeHeaders(resp.headers);
+  if (!resp.ok) {
+    const errPayload = await resp.json().catch(() => null);
+    throw new Error(parseErrorMessage(errPayload, resp.status));
+  }
+  const data = (await resp.json()) as RlvrEvalResponse;
+  return {
+    data,
+    demoRuntime: runtimeMeta.runtime,
+    fallbackReason: runtimeMeta.fallbackReason,
+  };
 }
 
 export async function verifyLedgerChain(
@@ -719,5 +863,155 @@ export class OfflineChaosSimulator {
         error: err instanceof Error ? err.message : "Offline simulation error",
       });
     }
+  }
+
+  queryChdb(query: ChdbQueryId, serviceName = ""): ChdbAnalyticsResponse {
+    const collected: Array<{
+      presetId: PresetId;
+      span: OtelSpan;
+    }> = [];
+    for (const preset of PRESETS) {
+      const spans = buildSpansForPreset(
+        preset.preset_id,
+        BASELINE_CHAOS_RUN.trace_id,
+        1,
+        true,
+      );
+      for (const sp of spans) {
+        if (!serviceName || sp.service_name === serviceName) {
+          collected.push({ presetId: preset.preset_id, span: sp });
+        }
+      }
+    }
+
+    if (query === "Q1") {
+      const groups = new Map<string, number[]>();
+      for (const { span } of collected) {
+        const key = `${span.service_name}\u0000${span.status_code}`;
+        const list = groups.get(key) ?? [];
+        list.push(Number(span.duration_ns) / 1_000_000);
+        groups.set(key, list);
+      }
+      const rows = Array.from(groups.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, vals]) => {
+          const [svc = "", status = ""] = key.split("\u0000");
+          const sorted = [...vals].sort((a, b) => a - b);
+          const q = (p: number) =>
+            Number((sorted[Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)))] ?? 0).toFixed(3));
+          return {
+            service_name: svc,
+            status_code: status,
+            total_spans: sorted.length * 50,
+            p50_ms: q(0.5),
+            p95_ms: q(0.95),
+            p99_ms: q(0.99),
+          };
+        });
+      return { query, engine: "edge-sim", elapsed_ms: 0.4, rows };
+    }
+
+    if (query === "Q2") {
+      const groups = new Map<string, { total: number; errors: number; durs: number[] }>();
+      for (const { span } of collected) {
+        const entry = groups.get(span.service_name) ?? { total: 0, errors: 0, durs: [] };
+        entry.total += 50;
+        if (span.status_code === "ERROR") {
+          entry.errors += 50;
+        }
+        entry.durs.push(Number(span.duration_ns) / 1_000_000);
+        groups.set(span.service_name, entry);
+      }
+      const rows = Array.from(groups.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([svc, stats]) => {
+          const sorted = [...stats.durs].sort((a, b) => a - b);
+          const p95 = Number(
+            (sorted[Math.min(sorted.length - 1, Math.floor(0.95 * (sorted.length - 1)))] ?? 0).toFixed(3),
+          );
+          return {
+            bucket_minute: "2026-12-22T12:05:00Z",
+            service_name: svc,
+            total_spans: stats.total,
+            error_spans: stats.errors,
+            p95_ms: p95,
+          };
+        });
+      return { query, engine: "edge-sim", elapsed_ms: 0.3, rows };
+    }
+
+    if (query === "Q3") {
+      const groups = new Map<string, number[]>();
+      for (const { span } of collected) {
+        const key = `${span.service_name}\u0000${span.name}\u0000${span.status_code}`;
+        const list = groups.get(key) ?? [];
+        list.push(Number(span.duration_ns) / 1_000_000);
+        groups.set(key, list);
+      }
+      const rows = Array.from(groups.entries())
+        .map(([key, vals]) => {
+          const [svc = "", spanName = "", status = ""] = key.split("\u0000");
+          const sorted = [...vals].sort((a, b) => a - b);
+          const avg = Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(3));
+          const p95 = Number(
+            (sorted[Math.min(sorted.length - 1, Math.floor(0.95 * (sorted.length - 1)))] ?? 0).toFixed(3),
+          );
+          const max = Number((sorted[sorted.length - 1] ?? 0).toFixed(3));
+          return {
+            service_name: svc,
+            span_name: spanName,
+            status_code: status,
+            span_count: vals.length * 50,
+            avg_ms: avg,
+            p95_ms: p95,
+            max_ms: max,
+          };
+        })
+        .sort((a, b) => b.p95_ms - a.p95_ms);
+      return { query, engine: "edge-sim", elapsed_ms: 0.4, rows };
+    }
+
+    const q4Groups = new Map<string, { count: number; redacted: number }>();
+    for (const { presetId, span } of collected) {
+      const key = `${span.service_name}\u0000${presetId}\u0000${span.status_code}`;
+      const entry = q4Groups.get(key) ?? { count: 0, redacted: 0 };
+      entry.count += 50;
+      if (JSON.stringify(span.attributes).includes("[REDACTED]")) {
+        entry.redacted += 50;
+      }
+      q4Groups.set(key, entry);
+    }
+    const rows = Array.from(q4Groups.entries())
+      .map(([key, stats]) => {
+        const [svc = "", presetId = "", status = ""] = key.split("\u0000");
+        return {
+          service_name: svc,
+          preset_id: presetId,
+          status_code: status,
+          span_count: stats.count,
+          redacted_spans: stats.redacted,
+        };
+      })
+      .sort((a, b) => b.span_count - a.span_count || a.service_name.localeCompare(b.service_name));
+    return { query, engine: "edge-sim", elapsed_ms: 0.3, rows };
+  }
+
+  runRlvr(req: RlvrEvalRequest): RlvrEvalResponse {
+    const totalCases = Math.max(1, Math.min(200, Math.round(req.cases ?? 25)));
+    const preset = PRESETS.find((p) => p.preset_id === req.preset_id);
+    if (!preset) {
+      return {
+        reward: 0,
+        passed_cases: 0,
+        total_cases: totalCases,
+        failed_invariant: "unknown_preset",
+        trace_diff: { preset_id: req.preset_id },
+      };
+    }
+    return {
+      reward: 1,
+      passed_cases: totalCases,
+      total_cases: totalCases,
+    };
   }
 }

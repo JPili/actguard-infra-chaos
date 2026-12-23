@@ -10,9 +10,13 @@ from app.models import (
     ChaosRunRequest,
     ChaosRunResponse,
     ErrorEnvelope,
+    FaultInjected,
     LedgerEvent,
+    LedgerHeadSummary,
     LedgerListResponse,
     LedgerVerifyResponse,
+    OracleAssertion,
+    OracleVerdict,
     OtelSpan,
     SpansListResponse,
     WarmupAcceptedResponse,
@@ -155,19 +159,21 @@ def test_pydantic_models_serialize_exact_contract_fields() -> None:
         idempotent_replay=False,
         trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
         traceparent="00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-        fault_injected={"kind": "http_500_burst"},
-        oracle_verdict={
-            "verdict": "PASS",
-            "assertions": [
-                {
-                    "name": "bounded_retry_recovery",
-                    "passed": True,
-                    "expected": "<= 4 attempts",
-                    "actual": "4 attempts",
-                }
+        fault_injected=FaultInjected(kind="http_500_burst"),
+        oracle_verdict=OracleVerdict(
+            verdict="PASS",
+            assertions=[
+                OracleAssertion(
+                    name="bounded_retry_recovery",
+                    passed=True,
+                    expected="<= 4 attempts",
+                    actual="4 attempts",
+                )
             ],
-        },
-        ledger_head={"seq": 1, "event_hash": digest, "prev_hash": "sha256:" + ("0" * 64)},
+        ),
+        ledger_head=LedgerHeadSummary(
+            seq=1, event_hash=digest, prev_hash="sha256:" + ("0" * 64)
+        ),
         spans_recorded=6,
     )
     assert set(run_resp.model_dump(by_alias=True).keys()) == set(

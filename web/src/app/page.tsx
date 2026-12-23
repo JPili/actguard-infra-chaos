@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { ArtifactExplorer } from "@/components/ArtifactExplorer";
+import { EvalAnalyticsWorkbench } from "@/components/EvalAnalyticsWorkbench";
 import { OracleVerdictBanner } from "@/components/OracleVerdictBanner";
 import { PresetRunnerRail } from "@/components/PresetRunnerRail";
 import { SpanInspector } from "@/components/SpanInspector";
@@ -24,7 +25,11 @@ import {
   type ChaosRunnerState,
   type TransportMode,
 } from "@/lib/api-client";
-import type { ConsoleHookState, PresetId } from "@/lib/contracts";
+import type {
+  ConsoleHookState,
+  DemoRuntimeMode,
+  PresetId,
+} from "@/lib/contracts";
 import {
   BASELINE_CHAOS_RUN,
   BASELINE_IDEM_KEY,
@@ -64,6 +69,9 @@ export default function ConsolePage() {
 
   const [transportMode, setTransportMode] =
     useState<TransportMode>("offline_simulator");
+  const [demoRuntime, setDemoRuntime] =
+    useState<DemoRuntimeMode>("offline-simulator");
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [selectedPresetId, setSelectedPresetId] = useState<PresetId>(
     "preset-http-500-burst",
   );
@@ -277,6 +285,10 @@ export default function ConsolePage() {
   }, []);
 
   const handleStateUpdate = (next: ChaosRunnerState) => {
+    if (next.demoRuntime) {
+      setDemoRuntime(next.demoRuntime);
+      setFallbackReason(next.fallbackReason ?? null);
+    }
     setRunnerState((prev) => ({
       ...next,
       spans: next.spans.length > 0 ? next.spans : prev.spans,
@@ -362,6 +374,10 @@ export default function ConsolePage() {
     stopCountdown();
     simulatorRef.current = new OfflineChaosSimulator();
     setHookState("default");
+    setDemoRuntime(
+      transportMode === "offline_simulator" ? "offline-simulator" : demoRuntime,
+    );
+    setFallbackReason(null);
     setSelectedPresetId("preset-http-500-burst");
     setIdempotencyKey("idem-http500-demo01");
     setSimulateColdStart(false);
@@ -406,6 +422,8 @@ export default function ConsolePage() {
   const handleTransportModeChange = (mode: TransportMode) => {
     setTransportMode(mode);
     if (mode !== "live_edge") {
+      setDemoRuntime("offline-simulator");
+      setFallbackReason(null);
       return;
     }
     abortRef.current?.abort();
@@ -416,6 +434,10 @@ export default function ConsolePage() {
         return;
       }
       if (outcome.kind === "ok") {
+        if (outcome.demoRuntime) {
+          setDemoRuntime(outcome.demoRuntime);
+          setFallbackReason(outcome.fallbackReason);
+        }
         const { spans, ledger } = outcome.snapshot;
         setRunnerState((prev) => ({
           ...prev,
@@ -430,6 +452,8 @@ export default function ConsolePage() {
           setSelectedSpanId(spans.spans[0].span_id);
         }
       } else if (outcome.kind === "warming_up") {
+        setDemoRuntime(outcome.demoRuntime ?? "warming-up");
+        setFallbackReason(outcome.fallbackReason);
         setRunnerState((prev) => ({
           ...prev,
           status: "warming_up",
@@ -463,6 +487,8 @@ export default function ConsolePage() {
         traceparent={activeRun.traceparent}
         transportMode={transportMode}
         onTransportModeChange={handleTransportModeChange}
+        demoRuntime={demoRuntime}
+        fallbackReason={fallbackReason}
         ringCount={activeSpans.length}
         ledgerCount={runnerState.ledger.length}
         status={runnerState.status}
@@ -535,6 +561,18 @@ export default function ConsolePage() {
             />
           </div>
         </section>
+
+        <EvalAnalyticsWorkbench
+          transportMode={transportMode}
+          simulator={simulatorRef.current}
+          selectedPresetId={selectedPresetId}
+          onRuntimeHeaderUpdate={(runtime, reason) => {
+            if (runtime) {
+              setDemoRuntime(runtime);
+              setFallbackReason(reason);
+            }
+          }}
+        />
 
         <ArtifactExplorer />
       </main>

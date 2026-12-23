@@ -478,9 +478,9 @@ export async function verifyStripeTestWebhookSignature(
 
   if (!signatureHeader || signatureHeader.trim() === "") {
     return jsonError(
-      400,
+      401,
       "MISSING_STRIPE_SIGNATURE",
-      "invalid_argument",
+      "unauthenticated",
       "Missing Stripe-Signature header",
       traceparent,
     );
@@ -505,9 +505,9 @@ export async function verifyStripeTestWebhookSignature(
 
   if (!timestamp || v1Signatures.length === 0) {
     return jsonError(
-      400,
+      401,
       "MALFORMED_STRIPE_SIGNATURE",
-      "invalid_argument",
+      "unauthenticated",
       "Malformed Stripe-Signature header; expected t=...,v1=...",
       traceparent,
     );

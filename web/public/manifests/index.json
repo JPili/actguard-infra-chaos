@@ -215,8 +215,8 @@
       "category": "docker",
       "source_path": "docker/Dockerfile",
       "public_path": "/manifests/docker/Dockerfile",
-      "bytes": 4765,
-      "sha256": "28941c4696dabd384aec5acd8bcd9c7cb84e04e4621c35ee7b0743b2e4d30296"
+      "bytes": 5597,
+      "sha256": "2d3d7e3f6125026ce74ced836ec20086e3f79643e0d08c54bfa81019c50c4d84"
     },
     {
       "id": "docker__docker-compose.yml",

@@ -18,6 +18,20 @@
         "limit": 6,
         "period": 60
       }
+    },
+    {
+      "name": "RL_READ_IP",
+      "namespace_id": "1004",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FALLBACK_KV",
+      "id": "34b79c25b7f74b3a89c841ebf3e5ef6f"
     }
   ],
   "durable_objects": {
@@ -45,6 +59,7 @@
   // - NEON_HTTP_URL (and optional NEON_DATABASE_URL / NEON_API_KEY): Direct HTTPS Neon SQL read
   //   endpoint backing edge-cached GET /api/spans, /api/ledger, /api/snapshot with 0 Render wakes.
   "vars": {
-    "UPSTREAM_WARMUP_MS": "2500"
+    "UPSTREAM_WARMUP_MS": "2500",
+    "DAILY_WRITE_QUOTA": "300"
   }
 }

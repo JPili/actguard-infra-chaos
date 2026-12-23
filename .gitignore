@@ -32,9 +32,14 @@ blob-report/
 *.sqlite
 *.sqlite3
 
+# Rust / build targets
+target/
+
 # Environment files (allow .env.example)
 .env*
 !.env.example
+.neon_env
+.fallback_hmac_secret
 
 # Terraform / OpenTofu local state
 .terraform/

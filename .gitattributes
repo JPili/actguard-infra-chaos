@@ -5,3 +5,8 @@ web/public/manifests/*/*/* linguist-generated=true
 web/public/manifests/*/*/.* linguist-generated=true
 web/public/manifests/*/*/*/* linguist-generated=true
 web/public/manifests/*/*/*/*/* linguist-generated=true
+
+# Weight GitHub Linguist stats toward Python and HCL (infrastructure & chaos engine)
+web/** linguist-detectable=false
+edge/** linguist-detectable=false
+benchmarks/*.js linguist-detectable=false

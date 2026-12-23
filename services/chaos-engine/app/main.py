@@ -9,27 +9,32 @@ import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.chdb_analytics import SERVICE_NAME_RE, execute_chdb_query
 from app.config import Settings
 from app.models import (
     ChaosFaultRequest,
     ChaosFaultResponse,
     ChaosRunRequest,
     ChaosRunResponse,
+    ChdbAnalyticsResponse,
+    ChdbQueryId,
     ConnectEmptyRequest,
     ConnectGetRunRequest,
     ConnectListSpansRequest,
     ErrorCodeCategory,
     ErrorEnvelope,
+    RlvrEvalRequest,
     SpanKind,
     WarmupAcceptedResponse,
 )
+from app.rlvr import run_rlvr_eval
 from app.storage import (
     ChaosStorage,
     IdempotencyMismatchError,
@@ -562,6 +567,50 @@ def create_app(
         if isinstance(result, ChaosRunResponse) and not result.idempotent_replay:
             await _maybe_export_otlp(result.trace_id)
         return _run_to_response(result, tp)
+
+    @fastapi_app.get("/v1/analytics/chdb")
+    async def query_chdb_analytics(
+        request: Request,
+        query: Annotated[ChdbQueryId, Query()] = "Q1",
+        service_name: Annotated[str, Query()] = "",
+    ) -> JSONResponse:
+        if not SERVICE_NAME_RE.match(service_name):
+            raise ApiError(
+                status_code=400,
+                error_code="INVALID_ARGUMENT",
+                code="invalid_argument",
+                message="service_name must match ^[a-zA-Z0-9._-]{0,64}$",
+            )
+        engine, elapsed_ms, rows = await execute_chdb_query(
+            query_id=query,
+            service_name=service_name,
+            chdb_data_dir=cfg.chdb_data_dir,
+        )
+        payload = ChdbAnalyticsResponse(
+            query=query,
+            engine=engine,
+            elapsed_ms=elapsed_ms,
+            rows=rows,
+        )
+        return JSONResponse(
+            status_code=200,
+            content=payload.model_dump(),
+            headers={"traceparent": str(request.state.traceparent)},
+        )
+
+    @fastapi_app.post("/v1/evals/rlvr")
+    async def evaluate_rlvr(request: Request, body: RlvrEvalRequest) -> JSONResponse:
+        eval_result = await asyncio.to_thread(
+            run_rlvr_eval,
+            preset_id=body.preset_id,
+            seed=body.seed,
+            cases=body.cases,
+        )
+        return JSONResponse(
+            status_code=200,
+            content=eval_result.model_dump(exclude_none=True),
+            headers={"traceparent": str(request.state.traceparent)},
+        )
 
     return fastapi_app
 

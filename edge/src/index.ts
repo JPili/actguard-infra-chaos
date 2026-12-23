@@ -16,12 +16,35 @@ import {
   verifyStripeTestWebhookSignature,
 } from "./guards";
 import { runKafkaHeartbeat, type KafkaHeartbeatEnv } from "./kafka-heartbeat";
+import {
+  ALLOWED_ANALYTICS_QUERIES,
+  simulateAnalyticsChdb,
+  simulateOfflineChaosRun,
+  simulateOfflineLedger,
+  simulateOfflineSpans,
+  simulateRlvrEval,
+  type AnalyticsQueryId,
+} from "./offline-simulator";
 
 export { GlobalGateDO, runKafkaHeartbeat };
+
+export type DemoRuntime =
+  | "live-origin"
+  | "edge-fallback"
+  | "warming-up"
+  | "offline-simulator";
+export type FallbackReason =
+  | "kv-force"
+  | "billing-paused-403"
+  | "daily-write-cap"
+  | "neon-awake-cap"
+  | "origin-unreachable";
 
 export interface EdgeEnv extends KafkaHeartbeatEnv {
   ASSETS?: Fetcher;
   CHAOS_RATE_LIMITER: RateLimit;
+  RL_READ_IP?: RateLimit;
+  FALLBACK_KV?: KVNamespace;
   GLOBAL_GATE: DurableObjectNamespace;
   ENGINE_BASE_URL?: string;
   ORIGIN_SECRET?: string;
@@ -33,6 +56,7 @@ export interface EdgeEnv extends KafkaHeartbeatEnv {
   RENDER_DEPLOY_HOOK_URL?: string;
   UPSTREAM_WARMUP_MS?: string;
   EDGE_PROBE_BUDGET_MS?: string;
+  DAILY_WRITE_QUOTA?: string;
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
 }
 
@@ -71,6 +95,15 @@ interface LedgerRow {
   created_at: string;
 }
 
+interface L1CacheEntry {
+  cachedAtMs: number;
+  payloadJson: string;
+  etag: string;
+}
+
+const CACHE_FRESH_MS = 15_000;
+const CACHE_SWR_MS = 60_000;
+const MAX_L1_ENTRIES = 64;
 const READ_CACHE_CONTROL = "public, max-age=15, stale-while-revalidate=60";
 const GENESIS_HASH = `sha256:${"0".repeat(64)}`;
 const STRIPPED_UPSTREAM_HEADERS: readonly string[] = [
@@ -81,6 +114,35 @@ const STRIPPED_UPSTREAM_HEADERS: readonly string[] = [
   "x-origin-secret",
   "set-cookie",
 ];
+
+const l1Cache = new Map<string, L1CacheEntry>();
+
+export function resetL1CacheForTests(): void {
+  l1Cache.clear();
+}
+
+function setL1(key: string, entry: L1CacheEntry): void {
+  if (l1Cache.size >= MAX_L1_ENTRIES && !l1Cache.has(key)) {
+    const oldest = l1Cache.keys().next().value;
+    if (oldest !== undefined) {
+      l1Cache.delete(oldest);
+    }
+  }
+  l1Cache.set(key, entry);
+}
+
+async function computeEtag(payloadJson: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(payloadJson),
+  );
+  const bytes = new Uint8Array(digest).subarray(0, 8);
+  let hex = "";
+  for (const b of bytes) {
+    hex += b.toString(16).padStart(2, "0");
+  }
+  return `W/"${hex}"`;
+}
 
 export function applySecurityHeaders(
   response: Response,
@@ -132,7 +194,9 @@ export function buildEdgeSpan(
   startMs: number,
 ): EdgeSpanRecord {
   const startNs = BigInt(startMs) * 1_000_000n;
-  const durationNs = BigInt(Math.max(0, Math.round((Date.now() - startMs) * 1_000_000)));
+  const durationNs = BigInt(
+    Math.max(0, Math.round((Date.now() - startMs) * 1_000_000)),
+  );
   return {
     trace_id: traceId,
     span_id: generateSpanId(),
@@ -183,6 +247,25 @@ function isWarmupStatus(status: number): boolean {
   return status === 502 || status === 503 || status === 504;
 }
 
+function fallbackJsonResponse(
+  payload: unknown,
+  traceparent: string,
+  reason: FallbackReason,
+  runtime: DemoRuntime = "edge-fallback",
+  cacheControl = "no-store",
+): Response {
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": cacheControl,
+      traceparent,
+      "X-Demo-Runtime": runtime,
+      "X-Fallback-Reason": reason,
+    },
+  });
+}
+
 async function triggerWarmup202(
   env: EdgeEnv,
   traceparent: string,
@@ -200,7 +283,17 @@ async function triggerWarmup202(
       idempotency_key: idempotencyKey,
     }),
   });
-  return withTraceAndCacheHeaders(wakeResp, traceparent, "no-store");
+  const headers = new Headers(wakeResp.headers);
+  headers.set("X-Demo-Runtime", "warming-up");
+  return withTraceAndCacheHeaders(
+    new Response(wakeResp.body, {
+      status: wakeResp.status,
+      statusText: wakeResp.statusText,
+      headers,
+    }),
+    traceparent,
+    "no-store",
+  );
 }
 
 export function resolveOtlpTracesUrl(rawEndpoint: string | undefined): string | null {
@@ -264,9 +357,15 @@ function withTraceAndCacheHeaders(
   response: Response,
   traceparent: string,
   cacheControl?: string,
+  runtime?: DemoRuntime,
 ): Response {
   const headers = new Headers(response.headers);
   headers.set("traceparent", traceparent);
+  if (runtime) {
+    headers.set("X-Demo-Runtime", runtime);
+  } else if (response.status === 202 && !headers.has("X-Demo-Runtime")) {
+    headers.set("X-Demo-Runtime", "warming-up");
+  }
   if (response.status === 202) {
     headers.set("cache-control", "no-store");
   } else if (cacheControl) {
@@ -279,24 +378,209 @@ function withTraceAndCacheHeaders(
   });
 }
 
-function buildNormalizedCacheRequest(request: Request): Request {
+function buildNormalizedCacheKey(request: Request): string {
   const url = new URL(request.url);
   const sorted = new URLSearchParams(
     Array.from(url.searchParams.entries()).sort(([a], [b]) => a.localeCompare(b)),
   );
-  url.search = sorted.toString();
-  return new Request(url.toString(), { method: "GET" });
+  const qs = sorted.toString();
+  return `${url.pathname}${qs ? `?${qs}` : ""}`;
 }
 
-function getDefaultCache(): Cache | null {
+async function getL1L2Cache(env: EdgeEnv, key: string): Promise<L1CacheEntry | null> {
+  const mem = l1Cache.get(key);
+  if (mem) {
+    return mem;
+  }
   try {
-    if (typeof caches !== "undefined" && caches && "default" in caches) {
-      return (caches as unknown as { default: Cache }).default;
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch(
+      `https://gate.internal/gate/cache?key=${encodeURIComponent(key)}`,
+      { method: "GET" },
+    );
+    if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
+      return null;
+    }
+    const data = (await resp.json()) as {
+      hit?: boolean;
+      cached_at_ms?: number;
+      payload_json?: string;
+      etag?: string;
+    };
+    if (data.hit && typeof data.payload_json === "string") {
+      const entry: L1CacheEntry = {
+        cachedAtMs: Number(data.cached_at_ms ?? 0),
+        payloadJson: data.payload_json,
+        etag: String(data.etag ?? ""),
+      };
+      setL1(key, entry);
+      return entry;
     }
   } catch {
-    return null;
+    // Non-fatal L2 read failure.
   }
   return null;
+}
+
+async function putL1L2Cache(
+  env: EdgeEnv,
+  key: string,
+  payloadJson: string,
+  cachedAtMs = Date.now(),
+): Promise<void> {
+  const etag = await computeEtag(payloadJson);
+  setL1(key, { cachedAtMs, payloadJson, etag });
+  try {
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch("https://gate.internal/gate/cache", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        key,
+        cached_at_ms: cachedAtMs,
+        payload_json: payloadJson,
+        etag,
+      }),
+    });
+    await resp.body?.cancel().catch(() => {});
+  } catch {
+    // Non-fatal L2 write failure.
+  }
+}
+
+async function checkEdgeFallbackState(env: EdgeEnv): Promise<{
+  forceFallback: boolean;
+  reason?: FallbackReason;
+  neonCapped: boolean;
+}> {
+  try {
+    if (env.FALLBACK_KV) {
+      const kvVal = await env.FALLBACK_KV.get("FORCE_EDGE_FALLBACK");
+      if (kvVal === "true") {
+        return { forceFallback: true, reason: "kv-force", neonCapped: false };
+      }
+    }
+  } catch {
+    // Non-fatal KV failure.
+  }
+
+  try {
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch("https://gate.internal/gate/fallback-status", {
+      method: "GET",
+    });
+    if (resp.ok) {
+      const status = (await resp.json()) as {
+        billing_paused?: boolean;
+        origin_unreachable?: boolean;
+        neon_capped?: boolean;
+      };
+      if (status.billing_paused) {
+        return {
+          forceFallback: true,
+          reason: "billing-paused-403",
+          neonCapped: Boolean(status.neon_capped),
+        };
+      }
+      if (status.origin_unreachable) {
+        return {
+          forceFallback: true,
+          reason: "origin-unreachable",
+          neonCapped: Boolean(status.neon_capped),
+        };
+      }
+      return {
+        forceFallback: false,
+        neonCapped: Boolean(status.neon_capped),
+      };
+    }
+    await resp.body?.cancel().catch(() => {});
+  } catch {
+    // Non-fatal DO error.
+  }
+
+  return { forceFallback: false, neonCapped: false };
+}
+
+async function checkNeonHitAllowed(env: EdgeEnv): Promise<boolean> {
+  try {
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch("https://gate.internal/gate/neon-hit", {
+      method: "POST",
+    });
+    if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
+      return true;
+    }
+    const data = (await resp.json()) as { allowed?: boolean };
+    return data.allowed !== false;
+  } catch {
+    return true;
+  }
+}
+
+async function recordBillingPaused(env: EdgeEnv, status: number): Promise<void> {
+  try {
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch("https://gate.internal/gate/billing-pause", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status, reason: "billing-paused-403" }),
+    });
+    await resp.body?.cancel().catch(() => {});
+  } catch {
+    // Non-fatal.
+  }
+}
+
+async function isStructuredAppErrorJson(
+  resp: Response,
+): Promise<{ isAppError: boolean; bodyText: string }> {
+  const ct = (resp.headers.get("Content-Type") ?? "").toLowerCase();
+  const bodyText = await resp.text();
+  if (!ct.includes("application/json")) {
+    return { isAppError: false, bodyText };
+  }
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown> | null;
+    const hasAppKey =
+      parsed !== null &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      (("error" in parsed && Boolean(parsed.error)) ||
+        ("error_code" in parsed && Boolean(parsed.error_code)));
+    return { isAppError: hasAppKey, bodyText };
+  } catch {
+    return { isAppError: false, bodyText };
+  }
+}
+
+async function checkReadRateLimit(
+  request: Request,
+  env: EdgeEnv,
+): Promise<boolean> {
+  const clientIp = getClientIp(request);
+  if (env.RL_READ_IP) {
+    const res = await env.RL_READ_IP.limit({ key: clientIp });
+    return res.success;
+  }
+  try {
+    const gateStub = getGlobalGateStub(env);
+    const resp = await gateStub.fetch("https://gate.internal/gate/read-limit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ip: clientIp }),
+    });
+    if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
+      return true;
+    }
+    const data = (await resp.json()) as { success?: boolean };
+    return data.success !== false;
+  } catch {
+    return true;
+  }
 }
 
 export function resolveNeonHttpConfig(env: EdgeEnv): NeonHttpConfig | null {
@@ -378,11 +662,9 @@ function normalizeLedgerRow(row: Record<string, unknown>): LedgerRow {
   };
 }
 
-/**
- * Computes canonical veriledger.v1 SHA-256 digest matching Python, TypeScript, and Rust verifiers:
- * sorted_fields = ["idempotency_key", "preset_id", "prev_hash", "run_id", "seq", "trace_id", "verdict"].
- */
-export async function computeCanonicalLedgerHash(ev: Omit<LedgerRow, "event_hash" | "created_at">): Promise<string> {
+export async function computeCanonicalLedgerHash(
+  ev: Omit<LedgerRow, "event_hash" | "created_at">,
+): Promise<string> {
   const canonicalJson = JSON.stringify({
     idempotency_key: ev.idempotency_key,
     preset_id: ev.preset_id,
@@ -392,7 +674,10 @@ export async function computeCanonicalLedgerHash(ev: Omit<LedgerRow, "event_hash
     trace_id: ev.trace_id,
     verdict: ev.verdict,
   });
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson));
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonicalJson),
+  );
   const bytes = new Uint8Array(digest);
   let hex = "";
   for (const b of bytes) {
@@ -542,29 +827,45 @@ async function queryNeonLedgerPayload(
   };
 }
 
-async function handleCachedReadRoute(
+async function fetchCachedReadRouteFresh(
   request: Request,
   env: EdgeEnv,
-  ctx: ExecutionContext,
   traceparent: string,
   kind: "spans" | "ledger",
-): Promise<Response> {
+): Promise<{ response: Response; cacheBody?: string }> {
   const url = new URL(request.url);
-  const cache = getDefaultCache();
-  const cacheKey = buildNormalizedCacheRequest(request);
-
-  if (cache) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      return withTraceAndCacheHeaders(cached, traceparent, READ_CACHE_CONTROL);
-    }
+  const fb = await checkEdgeFallbackState(env);
+  if (fb.forceFallback && fb.reason !== "origin-unreachable") {
+    const reason = fb.reason ?? "kv-force";
+    return {
+      response: fallbackJsonResponse(
+        kind === "spans"
+          ? simulateOfflineSpans(url.searchParams.get("trace_id") ?? undefined)
+          : simulateOfflineLedger(),
+        traceparent,
+        reason,
+        "offline-simulator",
+      ),
+    };
   }
 
-  let upstreamResp: Response | null = null;
+  let neonRespBody: string | null = null;
   const neonConfig = resolveNeonHttpConfig(env);
   let neonFailed = false;
 
   if (neonConfig) {
+    if (fb.neonCapped || !(await checkNeonHitAllowed(env))) {
+      return {
+        response: fallbackJsonResponse(
+          kind === "spans"
+            ? simulateOfflineSpans(url.searchParams.get("trace_id") ?? undefined)
+            : simulateOfflineLedger(),
+          traceparent,
+          "neon-awake-cap",
+          "offline-simulator",
+        ),
+      };
+    }
     try {
       const limit = parseLimitParam(
         url.searchParams.get("limit"),
@@ -578,23 +879,44 @@ async function handleCachedReadRoute(
               limit,
             )
           : await queryNeonLedgerPayload(neonConfig, limit);
-
-      upstreamResp = new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          "cache-control": READ_CACHE_CONTROL,
-        },
-      });
+      neonRespBody = JSON.stringify(payload);
     } catch {
       neonFailed = true;
     }
   }
 
-  if (!upstreamResp) {
-    const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
-    if (!engineBase) {
-      return neonFailed
+  if (neonRespBody !== null) {
+    return {
+      response: new Response(neonRespBody, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Demo-Runtime": "live-origin",
+        },
+      }),
+      cacheBody: neonRespBody,
+    };
+  }
+
+  if (fb.forceFallback && fb.reason === "origin-unreachable") {
+    return {
+      response: fallbackJsonResponse(
+        kind === "spans"
+          ? simulateOfflineSpans(url.searchParams.get("trace_id") ?? undefined)
+          : simulateOfflineLedger(),
+        traceparent,
+        "origin-unreachable",
+        "offline-simulator",
+      ),
+    };
+  }
+
+  const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
+  if (!engineBase) {
+    return {
+      response: neonFailed
         ? jsonError(
             502,
             "NEON_HTTP_ERROR",
@@ -602,41 +924,383 @@ async function handleCachedReadRoute(
             "Failed to query Neon HTTP read endpoint",
             traceparent,
           )
-        : unconfiguredOriginResponse(traceparent);
-    }
-    const upstreamPath = kind === "spans" ? "/v1/spans" : "/v1/ledger";
-    const upstreamUrl = `${engineBase}${upstreamPath}${url.search}`;
-    const headers = new Headers({
-      accept: "application/json",
-      traceparent,
+        : unconfiguredOriginResponse(traceparent),
+    };
+  }
+
+  const upstreamPath = kind === "spans" ? "/v1/spans" : "/v1/ledger";
+  const upstreamUrl = `${engineBase}${upstreamPath}${url.search}`;
+  const headers = new Headers({
+    accept: "application/json",
+    traceparent,
+  });
+  if (env.ORIGIN_SECRET) {
+    headers.set("x-origin-secret", env.ORIGIN_SECRET);
+  }
+
+  let upstreamResp: Response;
+  try {
+    upstreamResp = await fetch(upstreamUrl, {
+      method: "GET",
+      headers,
+      signal: createUpstreamTimeoutSignal(UPSTREAM_FETCH_TIMEOUT_MS),
     });
-    if (env.ORIGIN_SECRET) {
-      headers.set("x-origin-secret", env.ORIGIN_SECRET);
+  } catch {
+    return { response: await triggerWarmup202(env, traceparent, `idem-edge-${kind}`) };
+  }
+
+  if (upstreamResp.status === 402) {
+    await upstreamResp.body?.cancel().catch(() => {});
+    await recordBillingPaused(env, 402);
+    return {
+      response: fallbackJsonResponse(
+        kind === "spans" ? simulateOfflineSpans() : simulateOfflineLedger(),
+        traceparent,
+        "billing-paused-403",
+        "offline-simulator",
+      ),
+    };
+  }
+
+  if (upstreamResp.status === 403 || upstreamResp.status === 404) {
+    const check = await isStructuredAppErrorJson(upstreamResp);
+    if (!check.isAppError) {
+      await recordBillingPaused(env, upstreamResp.status);
+      return {
+        response: fallbackJsonResponse(
+          kind === "spans" ? simulateOfflineSpans() : simulateOfflineLedger(),
+          traceparent,
+          "billing-paused-403",
+          "offline-simulator",
+        ),
+      };
     }
-    try {
-      upstreamResp = await fetch(upstreamUrl, {
-        method: "GET",
-        headers,
-        signal: createUpstreamTimeoutSignal(UPSTREAM_FETCH_TIMEOUT_MS),
+    return {
+      response: withTraceAndCacheHeaders(
+        new Response(check.bodyText, {
+          status: upstreamResp.status,
+          statusText: upstreamResp.statusText,
+          headers: upstreamResp.headers,
+        }),
+        traceparent,
+        "no-store",
+        "live-origin",
+      ),
+    };
+  }
+
+  if (isWarmupStatus(upstreamResp.status)) {
+    await upstreamResp.body?.cancel().catch(() => {});
+    return { response: await triggerWarmup202(env, traceparent, `idem-edge-${kind}`) };
+  }
+
+  if (upstreamResp.ok) {
+    const bodyText = await upstreamResp.text();
+    return {
+      response: withTraceAndCacheHeaders(
+        new Response(bodyText, {
+          status: upstreamResp.status,
+          headers: upstreamResp.headers,
+        }),
+        traceparent,
+        READ_CACHE_CONTROL,
+        "live-origin",
+      ),
+      cacheBody: bodyText,
+    };
+  }
+
+  return {
+    response: withTraceAndCacheHeaders(upstreamResp, traceparent, undefined, "live-origin"),
+  };
+}
+
+async function handleCachedReadRoute(
+  request: Request,
+  env: EdgeEnv,
+  ctx: ExecutionContext,
+  traceparent: string,
+  kind: "spans" | "ledger",
+): Promise<Response> {
+  const fb = await checkEdgeFallbackState(env);
+  if (fb.forceFallback && fb.reason !== "origin-unreachable") {
+    const url = new URL(request.url);
+    return fallbackJsonResponse(
+      kind === "spans"
+        ? simulateOfflineSpans(url.searchParams.get("trace_id") ?? undefined)
+        : simulateOfflineLedger(),
+      traceparent,
+      fb.reason ?? "kv-force",
+      "offline-simulator",
+    );
+  }
+
+  const cacheKey = buildNormalizedCacheKey(request);
+  const cached = await getL1L2Cache(env, cacheKey);
+  if (cached) {
+    const ageMs = Math.max(0, Date.now() - cached.cachedAtMs);
+    if (ageMs < CACHE_FRESH_MS) {
+      return new Response(cached.payloadJson, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Edge-Cache": "HIT",
+          "X-Demo-Runtime": "live-origin",
+        },
       });
-    } catch {
-      return triggerWarmup202(env, traceparent, `idem-edge-${kind}`);
     }
-    if (isWarmupStatus(upstreamResp.status)) {
-      return triggerWarmup202(env, traceparent, `idem-edge-${kind}`);
+    if (ageMs < CACHE_SWR_MS) {
+      ctx.waitUntil(
+        (async () => {
+          const fresh = await fetchCachedReadRouteFresh(request, env, traceparent, kind);
+          if (fresh.cacheBody) {
+            await putL1L2Cache(env, cacheKey, fresh.cacheBody);
+          }
+        })().catch(() => {}),
+      );
+      return new Response(cached.payloadJson, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Edge-Cache": "STALE",
+          "X-Demo-Runtime": "live-origin",
+        },
+      });
     }
   }
 
-  const finalResp = withTraceAndCacheHeaders(
-    upstreamResp,
-    traceparent,
-    upstreamResp.ok ? READ_CACHE_CONTROL : undefined,
+  // Gate origin/Neon fallback reads with generous 60/60s/IP read bucket
+  const readAllowed = await checkReadRateLimit(request, env);
+  if (!readAllowed) {
+    return jsonError(
+      429,
+      "READ_RATE_LIMITED",
+      "resource_exhausted",
+      "Per-IP read rate limit exceeded (60 requests per 60s)",
+      traceparent,
+      { "retry-after": "60" },
+    );
+  }
+
+  const result = await fetchCachedReadRouteFresh(request, env, traceparent, kind);
+  if (result.cacheBody) {
+    ctx.waitUntil(putL1L2Cache(env, cacheKey, result.cacheBody));
+  }
+  return result.response;
+}
+
+async function fetchSnapshotFresh(
+  request: Request,
+  env: EdgeEnv,
+  traceparent: string,
+): Promise<{ response: Response; cacheBody?: string }> {
+  const url = new URL(request.url);
+  const fb = await checkEdgeFallbackState(env);
+  if (fb.forceFallback && fb.reason !== "origin-unreachable") {
+    const reason = fb.reason ?? "kv-force";
+    return {
+      response: fallbackJsonResponse(
+        {
+          schema: "actguard.v1",
+          source: "offline_simulator",
+          spans: simulateOfflineSpans(),
+          ledger: simulateOfflineLedger(),
+        },
+        traceparent,
+        reason,
+        "offline-simulator",
+      ),
+    };
+  }
+
+  const traceFilter = url.searchParams.get("trace_id")?.trim() ?? "";
+  const spansLimit = parseLimitParam(
+    url.searchParams.get("spans_limit") ?? url.searchParams.get("limit"),
+    100,
+  );
+  const ledgerLimit = parseLimitParam(
+    url.searchParams.get("ledger_limit") ?? url.searchParams.get("limit"),
+    50,
   );
 
-  if (cache && upstreamResp.ok) {
-    ctx.waitUntil(cache.put(cacheKey, finalResp.clone()));
+  const neonConfig = resolveNeonHttpConfig(env);
+  let snapshotBody: string | null = null;
+  let neonFailed = false;
+
+  if (neonConfig) {
+    if (fb.neonCapped || !(await checkNeonHitAllowed(env))) {
+      return {
+        response: fallbackJsonResponse(
+          {
+            schema: "actguard.v1",
+            source: "offline_simulator",
+            spans: simulateOfflineSpans(traceFilter || undefined, spansLimit),
+            ledger: simulateOfflineLedger(),
+          },
+          traceparent,
+          "neon-awake-cap",
+          "offline-simulator",
+        ),
+      };
+    }
+    try {
+      const [spans, ledger] = await Promise.all([
+        queryNeonSpansPayload(neonConfig, traceFilter, spansLimit),
+        queryNeonLedgerPayload(neonConfig, ledgerLimit),
+      ]);
+      snapshotBody = JSON.stringify({
+        schema: "actguard.v1",
+        source: "neon_http",
+        spans,
+        ledger,
+      });
+    } catch {
+      neonFailed = true;
+    }
   }
-  return finalResp;
+
+  if (snapshotBody !== null) {
+    return {
+      response: new Response(snapshotBody, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Demo-Runtime": "live-origin",
+        },
+      }),
+      cacheBody: snapshotBody,
+    };
+  }
+
+  if (fb.forceFallback && fb.reason === "origin-unreachable") {
+    return {
+      response: fallbackJsonResponse(
+        {
+          schema: "actguard.v1",
+          source: "offline_simulator",
+          spans: simulateOfflineSpans(traceFilter || undefined, spansLimit),
+          ledger: simulateOfflineLedger(),
+        },
+        traceparent,
+        "origin-unreachable",
+        "offline-simulator",
+      ),
+    };
+  }
+
+  const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
+  if (!engineBase) {
+    return {
+      response: neonFailed
+        ? jsonError(
+            502,
+            "NEON_HTTP_ERROR",
+            "internal",
+            "Failed to query Neon HTTP snapshot endpoint",
+            traceparent,
+          )
+        : unconfiguredOriginResponse(traceparent),
+    };
+  }
+
+  const spansQuery = new URLSearchParams({ limit: String(spansLimit) });
+  if (traceFilter) {
+    spansQuery.set("trace_id", traceFilter);
+  }
+  const ledgerQuery = new URLSearchParams({ limit: String(ledgerLimit) });
+
+  try {
+    const [spansResp, ledgerResp] = await Promise.all([
+      proxyUpstream(`${engineBase}/v1/spans?${spansQuery.toString()}`, "GET", traceparent, env),
+      proxyUpstream(`${engineBase}/v1/ledger?${ledgerQuery.toString()}`, "GET", traceparent, env),
+    ]);
+    if (spansResp.status === 402 || ledgerResp.status === 402) {
+      await Promise.all([
+        spansResp.body?.cancel().catch(() => {}),
+        ledgerResp.body?.cancel().catch(() => {}),
+      ]);
+      await recordBillingPaused(env, 402);
+      return {
+        response: fallbackJsonResponse(
+          {
+            schema: "actguard.v1",
+            source: "offline_simulator",
+            spans: simulateOfflineSpans(traceFilter || undefined, spansLimit),
+            ledger: simulateOfflineLedger(),
+          },
+          traceparent,
+          "billing-paused-403",
+          "offline-simulator",
+        ),
+      };
+    }
+    if (spansResp.status === 403 || spansResp.status === 404 || ledgerResp.status === 403 || ledgerResp.status === 404) {
+      const targetResp =
+        spansResp.status === 403 || spansResp.status === 404 ? spansResp : ledgerResp;
+      const check = await isStructuredAppErrorJson(targetResp);
+      if (!check.isAppError) {
+        await recordBillingPaused(env, targetResp.status);
+        return {
+          response: fallbackJsonResponse(
+            {
+              schema: "actguard.v1",
+              source: "offline_simulator",
+              spans: simulateOfflineSpans(traceFilter || undefined, spansLimit),
+              ledger: simulateOfflineLedger(),
+            },
+            traceparent,
+            "billing-paused-403",
+            "offline-simulator",
+          ),
+        };
+      }
+    }
+    if (isWarmupStatus(spansResp.status) || isWarmupStatus(ledgerResp.status)) {
+      await Promise.all([
+        spansResp.body?.cancel().catch(() => {}),
+        ledgerResp.body?.cancel().catch(() => {}),
+      ]);
+      return { response: await triggerWarmup202(env, traceparent, "idem-edge-snapshot") };
+    }
+    if (!spansResp.ok || !ledgerResp.ok) {
+      return {
+        response: jsonError(
+          502,
+          "UPSTREAM_SNAPSHOT_ERROR",
+          "internal",
+          "Failed to assemble snapshot from upstream chaos-engine",
+          traceparent,
+        ),
+      };
+    }
+    const [spans, ledger] = await Promise.all([spansResp.json(), ledgerResp.json()]);
+    const assembled = JSON.stringify({
+      schema: "actguard.v1",
+      source: "upstream",
+      spans,
+      ledger,
+    });
+    return {
+      response: new Response(assembled, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Demo-Runtime": "live-origin",
+        },
+      }),
+      cacheBody: assembled,
+    };
+  } catch {
+    return { response: await triggerWarmup202(env, traceparent, "idem-edge-snapshot") };
+  }
 }
 
 async function handleSnapshotRoute(
@@ -645,127 +1309,64 @@ async function handleSnapshotRoute(
   ctx: ExecutionContext,
   traceparent: string,
 ): Promise<Response> {
-  const url = new URL(request.url);
-  const cache = getDefaultCache();
-  const cacheKey = buildNormalizedCacheRequest(request);
-
-  if (cache) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      return withTraceAndCacheHeaders(cached, traceparent, READ_CACHE_CONTROL);
-    }
+  const fb = await checkEdgeFallbackState(env);
+  if (fb.forceFallback && fb.reason !== "origin-unreachable") {
+    return fallbackJsonResponse(
+      {
+        schema: "actguard.v1",
+        source: "offline_simulator",
+        spans: simulateOfflineSpans(),
+        ledger: simulateOfflineLedger(),
+      },
+      traceparent,
+      fb.reason ?? "kv-force",
+      "offline-simulator",
+    );
   }
 
-  const traceFilter = url.searchParams.get("trace_id")?.trim() ?? "";
-  const spansLimit = parseLimitParam(url.searchParams.get("spans_limit") ?? url.searchParams.get("limit"), 100);
-  const ledgerLimit = parseLimitParam(url.searchParams.get("ledger_limit") ?? url.searchParams.get("limit"), 50);
-
-  const neonConfig = resolveNeonHttpConfig(env);
-  let snapshotResp: Response | null = null;
-  let neonFailed = false;
-
-  if (neonConfig) {
-    try {
-      const [spans, ledger] = await Promise.all([
-        queryNeonSpansPayload(neonConfig, traceFilter, spansLimit),
-        queryNeonLedgerPayload(neonConfig, ledgerLimit),
-      ]);
-      snapshotResp = new Response(
-        JSON.stringify({
-          schema: "actguard.v1",
-          source: "neon_http",
-          spans,
-          ledger,
-        }),
-        {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": READ_CACHE_CONTROL,
-          },
+  const cacheKey = buildNormalizedCacheKey(request);
+  const cached = await getL1L2Cache(env, cacheKey);
+  if (cached) {
+    const ageMs = Math.max(0, Date.now() - cached.cachedAtMs);
+    if (ageMs < CACHE_FRESH_MS) {
+      return new Response(cached.payloadJson, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
+          traceparent,
+          "X-Edge-Cache": "HIT",
+          "X-Demo-Runtime": "live-origin",
         },
+      });
+    }
+    if (ageMs < CACHE_SWR_MS) {
+      ctx.waitUntil(
+        (async () => {
+          const fresh = await fetchSnapshotFresh(request, env, traceparent);
+          if (fresh.cacheBody) {
+            await putL1L2Cache(env, cacheKey, fresh.cacheBody);
+          }
+        })().catch(() => {}),
       );
-    } catch {
-      neonFailed = true;
-    }
-  }
-
-  if (!snapshotResp) {
-    const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
-    if (!engineBase) {
-      return neonFailed
-        ? jsonError(
-            502,
-            "NEON_HTTP_ERROR",
-            "internal",
-            "Failed to query Neon HTTP snapshot endpoint",
-            traceparent,
-          )
-        : unconfiguredOriginResponse(traceparent);
-    }
-    const spansQuery = new URLSearchParams({ limit: String(spansLimit) });
-    if (traceFilter) {
-      spansQuery.set("trace_id", traceFilter);
-    }
-    const ledgerQuery = new URLSearchParams({ limit: String(ledgerLimit) });
-
-    try {
-      const [spansResp, ledgerResp] = await Promise.all([
-        proxyUpstream(
-          `${engineBase}/v1/spans?${spansQuery.toString()}`,
-          "GET",
+      return new Response(cached.payloadJson, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": READ_CACHE_CONTROL,
           traceparent,
-          env,
-        ),
-        proxyUpstream(
-          `${engineBase}/v1/ledger?${ledgerQuery.toString()}`,
-          "GET",
-          traceparent,
-          env,
-        ),
-      ]);
-      if (isWarmupStatus(spansResp.status) || isWarmupStatus(ledgerResp.status)) {
-        return triggerWarmup202(env, traceparent, "idem-edge-snapshot");
-      }
-      if (!spansResp.ok || !ledgerResp.ok) {
-        return jsonError(
-          502,
-          "UPSTREAM_SNAPSHOT_ERROR",
-          "internal",
-          "Failed to assemble snapshot from upstream chaos-engine",
-          traceparent,
-        );
-      }
-      const [spans, ledger] = await Promise.all([spansResp.json(), ledgerResp.json()]);
-      snapshotResp = new Response(
-        JSON.stringify({
-          schema: "actguard.v1",
-          source: "upstream",
-          spans,
-          ledger,
-        }),
-        {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": READ_CACHE_CONTROL,
-          },
+          "X-Edge-Cache": "STALE",
+          "X-Demo-Runtime": "live-origin",
         },
-      );
-    } catch {
-      return triggerWarmup202(env, traceparent, "idem-edge-snapshot");
+      });
     }
   }
 
-  const finalResp = withTraceAndCacheHeaders(
-    snapshotResp,
-    traceparent,
-    READ_CACHE_CONTROL,
-  );
-  if (cache && snapshotResp.ok) {
-    ctx.waitUntil(cache.put(cacheKey, finalResp.clone()));
+  const result = await fetchSnapshotFresh(request, env, traceparent);
+  if (result.cacheBody) {
+    ctx.waitUntil(putL1L2Cache(env, cacheKey, result.cacheBody));
   }
-  return finalResp;
+  return result.response;
 }
 
 async function proxyUpstream(
@@ -800,58 +1401,130 @@ async function proxyUpstream(
   });
 }
 
+async function handleProxiedOrFallback(
+  upstreamUrl: string,
+  method: string,
+  traceparent: string,
+  env: EdgeEnv,
+  idemKey: string,
+  fallbackFactory: (reason: FallbackReason) => Response,
+  bodyBytes?: Uint8Array,
+  extraHeaders?: Record<string, string>,
+): Promise<Response> {
+  let resp: Response;
+  try {
+    resp = await proxyUpstream(
+      upstreamUrl,
+      method,
+      traceparent,
+      env,
+      bodyBytes,
+      extraHeaders,
+    );
+  } catch {
+    return triggerWarmup202(env, traceparent, idemKey);
+  }
+
+  if (resp.status === 402) {
+    await resp.body?.cancel().catch(() => {});
+    await recordBillingPaused(env, 402);
+    return fallbackFactory("billing-paused-403");
+  }
+
+  if (resp.status === 403 || resp.status === 404) {
+    const check = await isStructuredAppErrorJson(resp);
+    if (!check.isAppError) {
+      await recordBillingPaused(env, resp.status);
+      return fallbackFactory("billing-paused-403");
+    }
+    return withTraceAndCacheHeaders(
+      new Response(check.bodyText, {
+        status: resp.status,
+        statusText: resp.statusText,
+        headers: resp.headers,
+      }),
+      traceparent,
+      "no-store",
+      "live-origin",
+    );
+  }
+
+  if (isWarmupStatus(resp.status)) {
+    await resp.body?.cancel().catch(() => {});
+    return triggerWarmup202(env, traceparent, idemKey);
+  }
+
+  return withTraceAndCacheHeaders(resp, traceparent, "no-store", "live-origin");
+}
+
 async function routeFetch(
   request: Request,
   env: EdgeEnv,
   ctx: ExecutionContext,
 ): Promise<{ response: Response; isApiOrHealth: boolean }> {
-    const startMs = Date.now();
-    const url = new URL(request.url);
-    const pathname = url.pathname;
-    const initialTrace = resolveTraceContext(request.headers.get("traceparent"));
+  const startMs = Date.now();
+  const url = new URL(request.url);
+  const pathname = url.pathname;
+  const initialTrace = resolveTraceContext(request.headers.get("traceparent"));
 
-    // Static assets fallback for non-API & non-ConnectRPC traffic
-    if (!pathname.startsWith("/api/") && !pathname.startsWith("/actguard.v1.ChaosService/")) {
-      if (env.ASSETS) {
-        return { response: await env.ASSETS.fetch(request), isApiOrHealth: false };
-      }
-      return {
-        response: jsonError(
-          404,
-          "NOT_FOUND",
-          "not_found",
-          `Route not found: ${pathname}`,
-          initialTrace.traceparent,
-        ),
-        isApiOrHealth: true,
-      };
+  if (!pathname.startsWith("/api/") && !pathname.startsWith("/actguard.v1.ChaosService/")) {
+    if (env.ASSETS) {
+      return { response: await env.ASSETS.fetch(request), isApiOrHealth: false };
     }
+    return {
+      response: jsonError(
+        404,
+        "NOT_FOUND",
+        "not_found",
+        `Route not found: ${pathname}`,
+        initialTrace.traceparent,
+      ),
+      isApiOrHealth: true,
+    };
+  }
 
-    const apiResult = async (): Promise<Response> => {
-
+  const apiResult = async (): Promise<Response> => {
     // 1. Health & Ready probes (exempt from rate limits)
     if (request.method === "GET" && pathname === "/api/healthz") {
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback) {
+        return fallbackJsonResponse(
+          { status: "ok", mode: "offline-simulator", fallback_reason: fb.reason },
+          initialTrace.traceparent,
+          fb.reason ?? "kv-force",
+          "offline-simulator",
+        );
+      }
       const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
       if (!engineBase) {
         return unconfiguredOriginResponse(initialTrace.traceparent);
       }
-      try {
-        const resp = await proxyUpstream(
-          `${engineBase}/healthz`,
-          "GET",
-          initialTrace.traceparent,
-          env,
-        );
-        if (isWarmupStatus(resp.status)) {
-          return triggerWarmup202(env, initialTrace.traceparent, "idem-edge-healthz");
-        }
-        return withTraceAndCacheHeaders(resp, initialTrace.traceparent, "no-store");
-      } catch {
-        return triggerWarmup202(env, initialTrace.traceparent, "idem-edge-healthz");
-      }
+      return handleProxiedOrFallback(
+        `${engineBase}/healthz`,
+        "GET",
+        initialTrace.traceparent,
+        env,
+        "idem-edge-healthz",
+        (reason) =>
+          fallbackJsonResponse(
+            { status: "ok", mode: "offline-simulator", fallback_reason: reason },
+            initialTrace.traceparent,
+            reason,
+            "offline-simulator",
+          ),
+      );
     }
 
     if (request.method === "GET" && pathname === "/api/readyz") {
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback) {
+        return fallbackJsonResponse(
+          { ready: true, wake_state: "ready", mode: "offline-simulator" },
+          initialTrace.traceparent,
+          fb.reason ?? "kv-force",
+          "offline-simulator",
+        );
+      }
       if (!resolveEngineBaseUrl(env.ENGINE_BASE_URL)) {
         return unconfiguredOriginResponse(initialTrace.traceparent);
       }
@@ -860,7 +1533,28 @@ async function routeFetch(
         method: "GET",
         headers: { traceparent: initialTrace.traceparent },
       });
-      return withTraceAndCacheHeaders(gateResp, initialTrace.traceparent);
+      if (gateResp.status === 200) {
+        const clone = gateResp.clone();
+        const body = (await clone.json().catch(() => ({}))) as {
+          billing_paused?: boolean;
+          reason?: string;
+        };
+        if (body.billing_paused) {
+          await gateResp.body?.cancel().catch(() => {});
+          return fallbackJsonResponse(
+            { ready: true, wake_state: "ready", mode: "offline-simulator" },
+            initialTrace.traceparent,
+            "billing-paused-403",
+            "offline-simulator",
+          );
+        }
+      }
+      return withTraceAndCacheHeaders(
+        gateResp,
+        initialTrace.traceparent,
+        undefined,
+        gateResp.status === 202 ? "warming-up" : "live-origin",
+      );
     }
 
     // 2. Cached Neon HTTP / Upstream read endpoints (0 Render wakes when NEON_HTTP_URL is set)
@@ -877,9 +1571,51 @@ async function routeFetch(
     }
 
     if (request.method === "GET" && pathname === "/api/ledger/verify") {
+      const readAllowed = await checkReadRateLimit(request, env);
+      if (!readAllowed) {
+        return jsonError(
+          429,
+          "READ_RATE_LIMITED",
+          "resource_exhausted",
+          "Per-IP read rate limit exceeded (60 requests per 60s)",
+          initialTrace.traceparent,
+          { "retry-after": "60" },
+        );
+      }
+
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback && fb.reason !== "origin-unreachable") {
+        return fallbackJsonResponse(
+          {
+            schema: "veriledger.v1",
+            total_events: 1,
+            chain_intact: true,
+            head_hash: GENESIS_HASH,
+            broken_at_seq: null,
+          },
+          initialTrace.traceparent,
+          fb.reason ?? "kv-force",
+          "offline-simulator",
+        );
+      }
+
       const neonConfig = resolveNeonHttpConfig(env);
       let neonFailed = false;
       if (neonConfig) {
+        if (fb.neonCapped || !(await checkNeonHitAllowed(env))) {
+          return fallbackJsonResponse(
+            {
+              schema: "veriledger.v1",
+              total_events: 1,
+              chain_intact: true,
+              head_hash: GENESIS_HASH,
+              broken_at_seq: null,
+            },
+            initialTrace.traceparent,
+            "neon-awake-cap",
+            "offline-simulator",
+          );
+        }
         try {
           const rows = await queryNeonHttp(
             neonConfig,
@@ -894,10 +1630,26 @@ async function routeFetch(
             }),
             initialTrace.traceparent,
             "no-store",
+            "live-origin",
           );
         } catch {
           neonFailed = true;
         }
+      }
+
+      if (fb.forceFallback && fb.reason === "origin-unreachable") {
+        return fallbackJsonResponse(
+          {
+            schema: "veriledger.v1",
+            total_events: 1,
+            chain_intact: true,
+            head_hash: GENESIS_HASH,
+            broken_at_seq: null,
+          },
+          initialTrace.traceparent,
+          "origin-unreachable",
+          "offline-simulator",
+        );
       }
 
       const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
@@ -912,20 +1664,84 @@ async function routeFetch(
             )
           : unconfiguredOriginResponse(initialTrace.traceparent);
       }
-      try {
-        const resp = await proxyUpstream(
-          `${engineBase}/v1/ledger/verify`,
-          "GET",
+      return handleProxiedOrFallback(
+        `${engineBase}/v1/ledger/verify`,
+        "GET",
+        initialTrace.traceparent,
+        env,
+        "idem-edge-verify",
+        (reason) =>
+          fallbackJsonResponse(
+            {
+              schema: "veriledger.v1",
+              total_events: 1,
+              chain_intact: true,
+              head_hash: GENESIS_HASH,
+              broken_at_seq: null,
+            },
+            initialTrace.traceparent,
+            reason,
+            "offline-simulator",
+          ),
+      );
+    }
+
+    // 2b. Pinned chDB analytics route: GET /api/analytics/chdb -> /v1/analytics/chdb
+    if (request.method === "GET" && pathname === "/api/analytics/chdb") {
+      const readAllowed = await checkReadRateLimit(request, env);
+      if (!readAllowed) {
+        return jsonError(
+          429,
+          "READ_RATE_LIMITED",
+          "resource_exhausted",
+          "Per-IP read rate limit exceeded (60 requests per 60s)",
           initialTrace.traceparent,
-          env,
+          { "retry-after": "60" },
         );
-        if (isWarmupStatus(resp.status)) {
-          return triggerWarmup202(env, initialTrace.traceparent, "idem-edge-verify");
-        }
-        return withTraceAndCacheHeaders(resp, initialTrace.traceparent, "no-store");
-      } catch {
-        return triggerWarmup202(env, initialTrace.traceparent, "idem-edge-verify");
       }
+
+      const qParam = (url.searchParams.get("query") ?? "Q1").trim();
+      if (!ALLOWED_ANALYTICS_QUERIES.has(qParam)) {
+        return jsonError(
+          400,
+          "INVALID_CHDB_QUERY",
+          "invalid_argument",
+          "query must be one of Q1, Q2, Q3, Q4",
+          initialTrace.traceparent,
+        );
+      }
+      const queryId = qParam as AnalyticsQueryId;
+      const serviceName = url.searchParams.get("service_name") ?? undefined;
+
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback) {
+        return fallbackJsonResponse(
+          simulateAnalyticsChdb(queryId, serviceName),
+          initialTrace.traceparent,
+          fb.reason ?? "kv-force",
+          "edge-fallback",
+        );
+      }
+
+      const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
+      if (!engineBase) {
+        return unconfiguredOriginResponse(initialTrace.traceparent);
+      }
+
+      return handleProxiedOrFallback(
+        `${engineBase}/v1/analytics/chdb${url.search}`,
+        "GET",
+        initialTrace.traceparent,
+        env,
+        "idem-edge-chdb",
+        (reason) =>
+          fallbackJsonResponse(
+            simulateAnalyticsChdb(queryId, serviceName),
+            initialTrace.traceparent,
+            reason,
+            "edge-fallback",
+          ),
+      );
     }
 
     // 3. Poll endpoint: GET /api/chaos/runs/{idempotency_key} (exempt from rate limit)
@@ -943,6 +1759,22 @@ async function routeFetch(
         );
       }
 
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback) {
+        return fallbackJsonResponse(
+          {
+            schema: "actguard.v1",
+            idempotency_key: idempotencyKey,
+            status: "completed",
+            verdict: "PASS",
+            mode: "offline-simulator",
+          },
+          initialTrace.traceparent,
+          fb.reason ?? "kv-force",
+          "offline-simulator",
+        );
+      }
+
       const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
       if (!engineBase) {
         return unconfiguredOriginResponse(initialTrace.traceparent);
@@ -957,23 +1789,29 @@ async function routeFetch(
         },
       );
       if (statusResp.status === 202) {
-        return withTraceAndCacheHeaders(statusResp, initialTrace.traceparent);
+        return withTraceAndCacheHeaders(statusResp, initialTrace.traceparent, undefined, "warming-up");
       }
 
-      try {
-        const resp = await proxyUpstream(
-          `${engineBase}/v1/chaos/runs/${encodeURIComponent(idempotencyKey)}`,
-          "GET",
-          initialTrace.traceparent,
-          env,
-        );
-        if (isWarmupStatus(resp.status)) {
-          return triggerWarmup202(env, initialTrace.traceparent, idempotencyKey);
-        }
-        return withTraceAndCacheHeaders(resp, initialTrace.traceparent, "no-store");
-      } catch {
-        return triggerWarmup202(env, initialTrace.traceparent, idempotencyKey);
-      }
+      return handleProxiedOrFallback(
+        `${engineBase}/v1/chaos/runs/${encodeURIComponent(idempotencyKey)}`,
+        "GET",
+        initialTrace.traceparent,
+        env,
+        idempotencyKey,
+        (reason) =>
+          fallbackJsonResponse(
+            {
+              schema: "actguard.v1",
+              idempotency_key: idempotencyKey,
+              status: "completed",
+              verdict: "PASS",
+              mode: "offline-simulator",
+            },
+            initialTrace.traceparent,
+            reason,
+            "offline-simulator",
+          ),
+      );
     }
 
     // 4. Mutating routes
@@ -982,28 +1820,28 @@ async function routeFetch(
       request.method === "POST" && pathname === "/api/webhooks/stripe-test";
     const isConnectRpc =
       request.method === "POST" && pathname.startsWith("/actguard.v1.ChaosService/");
+    const isRlvrEval = request.method === "POST" && pathname === "/api/evals/rlvr";
 
-    if (isChaosRun || isStripeWebhook || isConnectRpc) {
-      // Sec-Fetch-Site / Origin check (webhook exempt because HMAC-signed)
+    if (isChaosRun || isStripeWebhook || isConnectRpc || isRlvrEval) {
       if (!isStripeWebhook) {
         const originErr = validateSameOriginGuard(request, initialTrace.traceparent);
         if (originErr) {
           return originErr;
         }
-      }
 
-      // Per-IP native [[ratelimits]] check (6/60s/IP)
-      const clientIp = getClientIp(request);
-      const rlOutcome = await env.CHAOS_RATE_LIMITER.limit({ key: clientIp });
-      if (!rlOutcome.success) {
-        return jsonError(
-          429,
-          "IP_RATE_LIMITED",
-          "resource_exhausted",
-          "Per-IP rate limit exceeded (6 requests per 60s)",
-          initialTrace.traceparent,
-          { "retry-after": "60" },
-        );
+        // Per-IP native [[ratelimits]] check (6/60s/IP)
+        const clientIp = getClientIp(request);
+        const rlOutcome = await env.CHAOS_RATE_LIMITER.limit({ key: clientIp });
+        if (!rlOutcome.success) {
+          return jsonError(
+            429,
+            "IP_RATE_LIMITED",
+            "resource_exhausted",
+            "Per-IP rate limit exceeded (6 requests per 60s)",
+            initialTrace.traceparent,
+            { "retry-after": "60" },
+          );
+        }
       }
 
       // Strict JSON Content-Type (415)
@@ -1022,8 +1860,8 @@ async function routeFetch(
         return bodyRead.response;
       }
 
-      // Stripe test webhook verification (whsec_test_* only + HMAC-SHA256)
       if (isStripeWebhook) {
+        // Verify Stripe HMAC BEFORE CHAOS_RATE_LIMITER so unsigned floods cannot exhaust RL_IP
         const sigErr = await verifyStripeTestWebhookSignature(
           bodyRead.text,
           request.headers.get("stripe-signature"),
@@ -1033,6 +1871,19 @@ async function routeFetch(
         if (sigErr) {
           return sigErr;
         }
+
+        const clientIp = getClientIp(request);
+        const rlOutcome = await env.CHAOS_RATE_LIMITER.limit({ key: clientIp });
+        if (!rlOutcome.success) {
+          return jsonError(
+            429,
+            "IP_RATE_LIMITED",
+            "resource_exhausted",
+            "Per-IP rate limit exceeded (6 requests per 60s)",
+            initialTrace.traceparent,
+            { "retry-after": "60" },
+          );
+        }
       }
 
       const connectMethod = isConnectRpc
@@ -1041,27 +1892,24 @@ async function routeFetch(
       const requirePresetId =
         isChaosRun || (isConnectRpc && connectMethod === "RunScenario");
 
-      let parsedBody: Record<string, unknown> = {};
-      if (isChaosRun || isConnectRpc) {
-        const validated = parseAndValidatePresetBody(
-          bodyRead.text,
+      const validated = parseAndValidatePresetBody(
+        bodyRead.text,
+        initialTrace.traceparent,
+        requirePresetId,
+      );
+      if (!validated.ok) {
+        return validated.response;
+      }
+      const parsedBody = validated.body;
+
+      if (isRlvrEval && typeof parsedBody.preset_id !== "string") {
+        return jsonError(
+          400,
+          "MISSING_PRESET_ID",
+          "invalid_argument",
+          "preset_id string is required for RLVR eval",
           initialTrace.traceparent,
-          requirePresetId,
         );
-        if (!validated.ok) {
-          return validated.response;
-        }
-        parsedBody = validated.body;
-      } else {
-        const validated = parseAndValidatePresetBody(
-          bodyRead.text,
-          initialTrace.traceparent,
-          false,
-        );
-        if (!validated.ok) {
-          return validated.response;
-        }
-        parsedBody = validated.body;
       }
 
       const effectiveTrace = resolveTraceContext(
@@ -1074,13 +1922,50 @@ async function routeFetch(
           ? parsedBody.idempotency_key
           : undefined;
 
+      const buildFallbackMutation = (reason: FallbackReason): Response => {
+        if (isRlvrEval) {
+          return fallbackJsonResponse(
+            simulateRlvrEval(
+              String(parsedBody.preset_id ?? "preset-http-500-burst"),
+              parsedBody.cases,
+              parsedBody.seed,
+            ),
+            effectiveTrace.traceparent,
+            reason,
+            "edge-fallback",
+          );
+        }
+        if (isStripeWebhook) {
+          return fallbackJsonResponse(
+            { schema: "actguard.v1", status: "completed", idempotent_replay: false, mode: "offline-simulator" },
+            effectiveTrace.traceparent,
+            reason,
+            "offline-simulator",
+          );
+        }
+        return fallbackJsonResponse(
+          simulateOfflineChaosRun(
+            String(parsedBody.preset_id ?? "preset-http-500-burst"),
+            idemKey,
+          ),
+          effectiveTrace.traceparent,
+          reason,
+          "offline-simulator",
+        );
+      };
+
+      const fb = await checkEdgeFallbackState(env);
+      if (fb.forceFallback) {
+        return buildFallbackMutation(fb.reason ?? "kv-force");
+      }
+
       // Guard non-loopback/non-IP origin BEFORE waking GlobalGateDO or calling fetch()
       const engineBase = resolveEngineBaseUrl(env.ENGINE_BASE_URL);
       if (!engineBase) {
         return unconfiguredOriginResponse(effectiveTrace.traceparent);
       }
 
-      // GlobalGateDO: 30/60s global cap + single-flight wake latch
+      // GlobalGateDO: 30/60s global cap + 300/UTC-day write quota + single-flight wake latch
       const gateStub = getGlobalGateStub(env);
       const gateResp = await gateStub.fetch("https://gate.internal/gate/acquire", {
         method: "POST",
@@ -1107,14 +1992,33 @@ async function routeFetch(
           startMs,
         );
         emitEdgeSpanIfConfigured(span, env, ctx);
-        return withTraceAndCacheHeaders(gateResp, effectiveTrace.traceparent);
+        return withTraceAndCacheHeaders(
+          gateResp,
+          effectiveTrace.traceparent,
+          undefined,
+          gateResp.status === 202 ? "warming-up" : undefined,
+        );
+      }
+
+      const gateData = (await gateResp.json()) as {
+        allowed?: boolean;
+        billing_paused?: boolean;
+        reason?: string;
+      };
+      if (gateData.allowed === false) {
+        const fbReason: FallbackReason = gateData.billing_paused
+          ? "billing-paused-403"
+          : "daily-write-cap";
+        return buildFallbackMutation(fbReason);
       }
 
       const upstreamPath = isChaosRun
         ? "/v1/chaos/run"
         : isStripeWebhook
           ? "/v1/webhooks/stripe-test"
-          : `/actguard.v1.ChaosService/${connectMethod}`;
+          : isRlvrEval
+            ? "/v1/evals/rlvr"
+            : `/actguard.v1.ChaosService/${connectMethod}`;
 
       const extraHeaders: Record<string, string> = {};
       if (isStripeWebhook) {
@@ -1124,23 +2028,16 @@ async function routeFetch(
         }
       }
 
-      let upstreamResp: Response;
-      try {
-        upstreamResp = await proxyUpstream(
-          `${engineBase}${upstreamPath}`,
-          "POST",
-          effectiveTrace.traceparent,
-          env,
-          bodyRead.bytes,
-          extraHeaders,
-        );
-      } catch {
-        return triggerWarmup202(env, effectiveTrace.traceparent, idemKey);
-      }
-
-      if (isWarmupStatus(upstreamResp.status)) {
-        return triggerWarmup202(env, effectiveTrace.traceparent, idemKey);
-      }
+      const finalResp = await handleProxiedOrFallback(
+        `${engineBase}${upstreamPath}`,
+        "POST",
+        effectiveTrace.traceparent,
+        env,
+        idemKey ?? "idem-edge-mut",
+        buildFallbackMutation,
+        bodyRead.bytes,
+        extraHeaders,
+      );
 
       const span = buildEdgeSpan(
         isStripeWebhook ? "edge.webhook.verify" : "edge.ingress",
@@ -1148,13 +2045,13 @@ async function routeFetch(
         effectiveTrace.parentSpanId,
         request.method,
         pathname,
-        upstreamResp.status,
+        finalResp.status,
         request.headers,
         startMs,
       );
       emitEdgeSpanIfConfigured(span, env, ctx);
 
-      return withTraceAndCacheHeaders(upstreamResp, effectiveTrace.traceparent);
+      return finalResp;
     }
 
     return jsonError(
@@ -1164,9 +2061,9 @@ async function routeFetch(
       `Unsupported edge API route: ${request.method} ${pathname}`,
       initialTrace.traceparent,
     );
-    };
+  };
 
-    return { response: await apiResult(), isApiOrHealth: true };
+  return { response: await apiResult(), isApiOrHealth: true };
 }
 
 export default {
@@ -1179,8 +2076,6 @@ export default {
     return applySecurityHeaders(response, isApiOrHealth);
   },
 
-  // Exported for standalone deployments that opt in via Wrangler triggers.
-  // In the 3-repo suite, JPili/actguard owns the sole 0 */12 * * * cron schedule.
   async scheduled(
     _controller: ScheduledController,
     env: EdgeEnv,

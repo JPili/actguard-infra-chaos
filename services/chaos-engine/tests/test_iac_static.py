@@ -128,6 +128,76 @@ def test_gcp_opentofu_zero_idle_and_mock_tests() -> None:
     ), "GCP tftest must use mock_provider google"
 
 
+def test_gcp_benchmark_opentofu_ttl_and_budget() -> None:
+    bench_gcp_dir = REPO_ROOT / "infra" / "gcp-benchmark"
+    for tf_path in sorted(bench_gcp_dir.glob("*.tf")) + sorted(
+        (bench_gcp_dir / "tests").glob("*.tftest.hcl")
+    ):
+        _load_hcl(tf_path)
+    _load_hcl(bench_gcp_dir / ".tflint.hcl")
+
+    checkov = _load_yaml(bench_gcp_dir / ".checkov.yaml")
+    assert checkov.get("soft-fail") is False or checkov.get("soft_fail") is False
+
+    variables = _var_map(_load_hcl(bench_gcp_dir / "variables.tf"))
+    assert "default" not in variables["project_id"], "project_id must never be hardcoded"
+    assert str(variables["subnet_cidr"]["default"]).strip('"') == "10.20.0.0/24"
+    assert float(variables["max_budget_usd"]["default"]) == 15.0
+    assert int(variables["max_run_duration_seconds"]["default"]) == 10800
+    assert variables["enable_billing_budget"]["default"] is False
+    assert str(variables["billing_account_id"]["default"]).strip('"') == ""
+    assert variables["enable_cloud_run_probe"]["default"] is False
+
+    main_text = (bench_gcp_dir / "main.tf").read_text(encoding="utf-8")
+    assert "0.0.0.0/0" not in main_text, "Benchmark firewall must never allow 0.0.0.0/0 ingress"
+    assert "35.235.240.0/20" in main_text
+    for port in ("8080", "8081", "8082", "8090", "50051", "5432", "6379", "8123", "9092"):
+        assert f'"{port}"' in main_text
+    assert 'machine_type        = "c3-standard-4"' in main_text
+    assert 'machine_type        = "n2-standard-4"' in main_text
+    assert 'machine_type        = "e2-standard-4"' in main_text
+    assert 'nic_type   = "GVNIC"' in main_text
+    assert "enable_nested_virtualization = true" in main_text
+    assert 'credit_types_treatment = "EXCLUDE_ALL_CREDITS"' in main_text
+    assert 'data "google_project" "this"' in main_text
+    assert "data.google_project.this.number" in main_text
+    assert "automatic_restart           = false" in main_text
+    assert 'on_host_maintenance         = "TERMINATE"' in main_text
+    assert 'instance_termination_action = "DELETE"' in main_text
+    assert "max_run_duration" in main_text
+    assert "var.enable_cloud_run_probe ? 1 : 0" in main_text
+    assert "min_instance_count = 0" in main_text
+    assert "max_instance_count = 1" in main_text
+    assert "cpu_idle          = true" in main_text
+    assert 'var.enable_billing_budget && var.billing_account_id != "" ? 1 : 0' in main_text
+
+    for script_name in ("bench-sut.sh", "bench-n2-kvm.sh", "bench-loadgen.sh"):
+        script_text = (bench_gcp_dir / "cloud-init" / script_name).read_text(encoding="utf-8")
+        assert "shutdown -h +175" in script_text
+
+    test_hcl = _load_hcl(bench_gcp_dir / "tests" / "benchmark_ttl.tftest.hcl")
+    mocks = test_hcl.get("mock_provider", [])
+    assert any(
+        k.strip('"') == "google" for m in mocks if isinstance(m, dict) for k in m
+    ), "GCP benchmark tftest must use mock_provider google"
+
+
+def test_clickhouse_otel_ddl_and_gitattributes() -> None:
+    ch_sql = (REPO_ROOT / "contracts" / "clickhouse_otel_sink.sql").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS actguard_otel_spans" in ch_sql
+    assert "ENGINE = MergeTree" in ch_sql
+    assert "CREATE MATERIALIZED VIEW IF NOT EXISTS actguard_latency_p95_mv" in ch_sql
+    assert "quantileState(0.50)" in ch_sql
+    assert "quantileState(0.95)" in ch_sql
+    assert "quantileState(0.99)" in ch_sql
+
+    gitattributes = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "web/public/manifests/* linguist-generated=true" in gitattributes
+    assert "web/** linguist-detectable=false" in gitattributes
+    assert "edge/** linguist-detectable=false" in gitattributes
+    assert "benchmarks/*.js linguist-detectable=false" in gitattributes
+
+
 def test_aws_opentofu_security_and_mock_tests() -> None:
     aws_dir = REPO_ROOT / "infra" / "aws"
     for tf_path in sorted(aws_dir.glob("*.tf")) + sorted((aws_dir / "tests").glob("*.tftest.hcl")):
@@ -173,6 +243,9 @@ def test_docker_sandbox_supervisor_and_rust_verifier_invariants() -> None:
     assert "EXPOSE 8000" in dockerfile
     assert 'ENTRYPOINT ["/usr/local/bin/supervisor"]' in dockerfile
     assert "AS standalone-ci" in dockerfile
+    assert "AS chaos-eval" in dockerfile
+    assert "CHDB_DATA_DIR=/tmp/chdb" in dockerfile
+    assert "PORT=8080" in dockerfile
     assert "AS render-consolidated" in dockerfile
     assert "ghcr.io/jpili/actguard:latest" in dockerfile
     assert "ghcr.io/jpili/veriledger:latest" in dockerfile
@@ -253,7 +326,8 @@ def test_benchmarks_and_github_ci_workflow() -> None:
 
     ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
     ci = _load_yaml(ci_path)
-    assert "on" in ci or True in ci
+    ci_keys: set[object] = set(ci.keys())
+    assert "on" in ci_keys or True in ci_keys
     jobs = cast(dict[str, Any], ci["jobs"])
     expected_jobs = (
         "python-engine",
@@ -273,10 +347,12 @@ def test_benchmarks_and_github_ci_workflow() -> None:
         "trivy-action@v0.36.0",
         "gitleaks-action@v2.3.9",
         "--target standalone-ci",
+        "--target chaos-eval",
         "512m",
         "0.1",
         "kind",
         "tofu test",
+        "infra/gcp-benchmark",
         "checkov",
         "gitleaks",
         "veriledger-verify",

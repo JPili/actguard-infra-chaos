@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_DEV_ORIGIN_SECRET = "-".join(("dev", "origin", "secret", "actguard"))
 DEFAULT_DEV_STRIPE_TEST_SECRET = "_".join(("whsec", "test", "actguard", "local", "demo"))
@@ -25,6 +27,7 @@ class Settings:
     otlp_http_endpoint: str | None
     otlp_service_name: str
     presets_path: str | None
+    chdb_data_dir: str = str(Path(tempfile.gettempdir()) / "chdb")
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -53,6 +56,9 @@ class Settings:
         )
         otlp_service_name = os.getenv("OTEL_SERVICE_NAME", "chaos-engine")
         presets_path = os.getenv("ACTGUARD_PRESETS_PATH") or None
+        chdb_data_dir = os.getenv(
+            "CHDB_DATA_DIR", str(Path(tempfile.gettempdir()) / "chdb")
+        )
 
         return cls(
             malloc_arena_max=os.getenv("MALLOC_ARENA_MAX", "2"),
@@ -67,4 +73,5 @@ class Settings:
             otlp_http_endpoint=otlp_http_endpoint,
             otlp_service_name=otlp_service_name,
             presets_path=presets_path,
+            chdb_data_dir=chdb_data_dir,
         )

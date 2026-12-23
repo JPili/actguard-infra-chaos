@@ -33,7 +33,7 @@ jobs:
       - name: Install chaos-engine and dev dependencies
         run: |
           python3 -B -m pip install --no-cache-dir -U pip
-          python3 -B -m pip install --no-cache-dir -e services/chaos-engine
+          python3 -B -m pip install --no-cache-dir -e "services/chaos-engine[chdb]"
           python3 -B -m pip install --no-cache-dir -r services/chaos-engine/requirements-dev.txt
 
       - name: Verify zero grpcio dependency
@@ -176,7 +176,7 @@ jobs:
 
       - name: Validate OpenTofu, TFLint, and Checkov (GCP & AWS)
         run: |
-          for dir in infra/gcp infra/aws; do
+          for dir in infra/gcp infra/gcp-benchmark infra/aws; do
             echo "=== Validating ${dir} ==="
             (
               cd "${dir}"
@@ -300,6 +300,51 @@ jobs:
 
           curl -fsS -H "X-Origin-Secret: ci-soak-secret" "http://127.0.0.1:8000/v1/ledger?limit=200" \
             | docker exec -i actguard-soak /usr/local/bin/veriledger-verify -
+
+      - name: Build and smoke-test Cloud Run eval image (chaos-eval target)
+        run: |
+          docker build --target chaos-eval -f docker/Dockerfile -t actguard-chaos-eval:ci .
+          docker run -d --name actguard-eval-smoke --rm \
+            -p 127.0.0.1:18082:8080 \
+            --memory=1024m \
+            -e ORIGIN_SECRET=ci-eval-secret \
+            actguard-chaos-eval:ci
+          trap "docker stop actguard-eval-smoke || true" EXIT
+
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18082/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          python3 -B - <<'PY'
+          import json
+          import urllib.request
+
+          base = "http://127.0.0.1:18082"
+          headers = {"Content-Type": "application/json", "X-Origin-Secret": "ci-eval-secret"}
+          for q in ("Q1", "Q2", "Q3", "Q4"):
+              req = urllib.request.Request(f"{base}/v1/analytics/chdb?query={q}", headers=headers)
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  assert resp.status == 200
+                  data = json.loads(resp.read().decode())
+                  assert data["query"] == q
+                  assert data["engine"] == "chdb"
+                  assert len(data["rows"]) > 0
+
+          rlvr_req = urllib.request.Request(
+              f"{base}/v1/evals/rlvr",
+              data=json.dumps({"preset_id": "preset-http-500-burst", "seed": 42, "cases": 10}).encode(),
+              headers=headers,
+              method="POST",
+          )
+          with urllib.request.urlopen(rlvr_req, timeout=15) as resp:
+              assert resp.status == 200
+              rlvr = json.loads(resp.read().decode())
+              assert rlvr["reward"] == 1 and rlvr["passed_cases"] == 10
+          print("chaos-eval chDB + RLVR smoke PASS")
+          PY
 
   kind-chaos:
     name: 3-Node Kind Pod-Kill Chaos & VeriLedger Chain Proof

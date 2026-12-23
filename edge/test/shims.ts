@@ -51,6 +51,20 @@ export class InMemorySqlStorage implements SqlStorage {
   private gateHits: Array<{ id: number; ts: number }> = [];
   private nextHitId = 1;
   private wakeRow: { id: number; state: string; wake_started_at: number } | null = null;
+  snapshotCache = new Map<
+    string,
+    { cache_key: string; cached_at_ms: number; payload_json: string; etag: string }
+  >();
+  dailyQuota = new Map<string, number>();
+  neonAwake = new Map<string, { utc_date: string; last_hit_ms: number; awake_ms: number }>();
+  billingState: {
+    paused: number;
+    last_status: number;
+    cooldown_until_ms: number;
+    reason: string;
+    unreachable_until_ms: number;
+  } | null = null;
+  readRate = new Map<string, { window_start_ms: number; count: number }>();
 
   readonly Cursor = InMemorySqlCursor as unknown as SqlStorage["Cursor"];
   readonly Statement = class {} as unknown as SqlStorage["Statement"];
@@ -116,6 +130,152 @@ export class InMemorySqlStorage implements SqlStorage {
       return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
     }
 
+    if (normalized.startsWith("SELECT cache_key, cached_at_ms, payload_json, etag FROM snapshot_cache WHERE cache_key = ?")) {
+      const r = this.snapshotCache.get(String(bindings[0] ?? ""));
+      return new InMemorySqlCursor<T>(
+        (r ? [r] : []) as unknown as T[],
+      ) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO snapshot_cache")) {
+      const k = String(bindings[0] ?? "");
+      this.snapshotCache.set(k, {
+        cache_key: k,
+        cached_at_ms: Number(bindings[1] ?? 0),
+        payload_json: String(bindings[2] ?? "{}"),
+        etag: String(bindings[3] ?? ""),
+      });
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("DELETE FROM snapshot_cache WHERE cache_key NOT IN")) {
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized === "DELETE FROM snapshot_cache") {
+      this.snapshotCache.clear();
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("DELETE FROM snapshot_cache WHERE cache_key = ?")) {
+      this.snapshotCache.delete(String(bindings[0] ?? ""));
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("DELETE FROM daily_quota WHERE utc_date < ?")) {
+      const d = String(bindings[0] ?? "");
+      for (const k of this.dailyQuota.keys()) {
+        if (k < d) this.dailyQuota.delete(k);
+      }
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("SELECT utc_date, count FROM daily_quota WHERE utc_date = ?")) {
+      const d = String(bindings[0] ?? "");
+      const c = this.dailyQuota.get(d);
+      return new InMemorySqlCursor<T>(
+        (c !== undefined ? [{ utc_date: d, count: c }] : []) as unknown as T[],
+      ) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO daily_quota")) {
+      this.dailyQuota.set(String(bindings[0] ?? ""), Number(bindings[1] ?? 0));
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("DELETE FROM neon_awake_window WHERE utc_date < ?")) {
+      const d = String(bindings[0] ?? "");
+      for (const k of this.neonAwake.keys()) {
+        if (k < d) this.neonAwake.delete(k);
+      }
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("SELECT utc_date, last_hit_ms, awake_ms FROM neon_awake_window WHERE utc_date = ?")) {
+      const r = this.neonAwake.get(String(bindings[0] ?? ""));
+      return new InMemorySqlCursor<T>(
+        (r ? [r] : []) as unknown as T[],
+      ) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO neon_awake_window")) {
+      const d = String(bindings[0] ?? "");
+      this.neonAwake.set(d, {
+        utc_date: d,
+        last_hit_ms: Number(bindings[1] ?? 0),
+        awake_ms: Number(bindings[2] ?? 0),
+      });
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("SELECT paused, last_status, cooldown_until_ms, reason, unreachable_until_ms FROM billing_state")) {
+      return new InMemorySqlCursor<T>(
+        (this.billingState ? [this.billingState] : []) as unknown as T[],
+      ) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO billing_state (id, paused, last_status, cooldown_until_ms, reason, unreachable_until_ms) VALUES (1, 1")) {
+      this.billingState = {
+        paused: 1,
+        last_status: Number(bindings[0] ?? 403),
+        cooldown_until_ms: Number(bindings[1] ?? 0),
+        reason: String(bindings[2] ?? "billing-paused-403"),
+        unreachable_until_ms: 0,
+      };
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO billing_state (id, paused, last_status, cooldown_until_ms, reason, unreachable_until_ms) VALUES (1, 0, 200")) {
+      this.billingState = {
+        paused: 0,
+        last_status: 200,
+        cooldown_until_ms: 0,
+        reason: "",
+        unreachable_until_ms: 0,
+      };
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO billing_state (id, paused, last_status, cooldown_until_ms, reason, unreachable_until_ms) VALUES (1, 0, ?")) {
+      this.billingState = {
+        paused: 0,
+        last_status: Number(bindings[0] ?? 503),
+        cooldown_until_ms: 0,
+        reason: "origin-unreachable",
+        unreachable_until_ms: Number(bindings[1] ?? 0),
+      };
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("DELETE FROM read_rate_window")) {
+      const cutoff = Number(bindings[0] ?? 0);
+      for (const [k, v] of this.readRate.entries()) {
+        if (v.window_start_ms < cutoff) this.readRate.delete(k);
+      }
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("SELECT window_start_ms, count FROM read_rate_window")) {
+      const r = this.readRate.get(String(bindings[0] ?? ""));
+      return new InMemorySqlCursor<T>(
+        (r ? [r] : []) as unknown as T[],
+      ) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("INSERT OR REPLACE INTO read_rate_window")) {
+      this.readRate.set(String(bindings[0] ?? ""), {
+        window_start_ms: Number(bindings[1] ?? 0),
+        count: 1,
+      });
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
+    if (normalized.startsWith("UPDATE read_rate_window SET count = ?")) {
+      const r = this.readRate.get(String(bindings[1] ?? ""));
+      if (r) r.count = Number(bindings[0] ?? 0);
+      return new InMemorySqlCursor<T>([]) as unknown as SqlStorageCursor<T>;
+    }
+
     throw new Error(`Unsupported SQL query in InMemorySqlStorage shim: ${normalized}`);
   }
 }
@@ -173,8 +333,9 @@ export function createMockGlobalGateNamespace(env: GlobalGateEnv): {
   namespace: DurableObjectNamespace;
   doInstance: GlobalGateDO;
   ctx: MockExecutionContext;
+  sql: InMemorySqlStorage;
 } {
-  const { state, ctx } = createMockDurableObjectState();
+  const { state, ctx, sql } = createMockDurableObjectState();
   const doInstance = new GlobalGateDO(state, env);
 
   const stub = {
@@ -194,7 +355,7 @@ export function createMockGlobalGateNamespace(env: GlobalGateEnv): {
     jurisdiction: () => namespace,
   } as unknown as DurableObjectNamespace;
 
-  return { namespace, doInstance, ctx };
+  return { namespace, doInstance, ctx, sql };
 }
 
 export class MockRateLimiter implements RateLimit {
@@ -261,14 +422,20 @@ export function createTestEdgeEnv(overrides: Partial<EdgeEnv> = {}): {
   env: EdgeEnv;
   doCtx: MockExecutionContext;
   rateLimiter: MockRateLimiter;
+  readRateLimiter: MockRateLimiter;
+  sql: InMemorySqlStorage;
+  kvStore: Map<string, string>;
 } {
   const engineBase = overrides.ENGINE_BASE_URL ?? "http://engine.internal:8000";
   const rateLimiter = new MockRateLimiter(6, 60_000);
+  const readRateLimiter = new MockRateLimiter(60, 60_000);
+  const kvStore = new Map<string, string>();
   const gate = createMockGlobalGateNamespace({
     ENGINE_BASE_URL: engineBase,
     ORIGIN_SECRET: overrides.ORIGIN_SECRET ?? "dev-origin-secret",
     RENDER_DEPLOY_HOOK_URL: overrides.RENDER_DEPLOY_HOOK_URL,
     EDGE_PROBE_BUDGET_MS: overrides.EDGE_PROBE_BUDGET_MS ?? "40",
+    DAILY_WRITE_QUOTA: overrides.DAILY_WRITE_QUOTA ?? "300",
   });
 
   const assets = {
@@ -281,16 +448,36 @@ export function createTestEdgeEnv(overrides: Partial<EdgeEnv> = {}): {
     },
   } as unknown as Fetcher;
 
+  const fallbackKv = {
+    get: async (k: string) => kvStore.get(k) ?? null,
+    put: async (k: string, v: string) => {
+      kvStore.set(k, v);
+    },
+    delete: async (k: string) => {
+      kvStore.delete(k);
+    },
+  } as unknown as KVNamespace;
+
   const env: EdgeEnv = {
     ASSETS: assets,
     CHAOS_RATE_LIMITER: rateLimiter,
+    RL_READ_IP: readRateLimiter,
+    FALLBACK_KV: fallbackKv,
     GLOBAL_GATE: gate.namespace,
     ENGINE_BASE_URL: engineBase,
     ORIGIN_SECRET: "dev-origin-secret",
     STRIPE_TEST_WEBHOOK_SECRET: "whsec_test_actguard_demo_secret_001",
     EDGE_PROBE_BUDGET_MS: "40",
+    DAILY_WRITE_QUOTA: "300",
     ...overrides,
   };
 
-  return { env, doCtx: gate.ctx, rateLimiter };
+  return {
+    env,
+    doCtx: gate.ctx,
+    rateLimiter,
+    readRateLimiter,
+    sql: gate.sql,
+    kvStore,
+  };
 }

@@ -79,7 +79,30 @@ EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/supervisor"]
 
 # ------------------------------------------------------------------------------
-# Target 2 (Default): Consolidated 1-Container Render Sandbox (<= 512 MB)
+# Target 2: Dedicated Cloud Run Eval Service (chDB + RLVR + chaos-engine, 0 GHCR pulls)
+# Build with: docker build --target chaos-eval -f docker/Dockerfile .
+# ------------------------------------------------------------------------------
+FROM python:3.12-slim AS chdb-builder
+
+RUN pip install --no-cache-dir --no-compile --target /opt/chdb-site "chdb>=3.0.0,<4.0.0" && \
+    rm -rf /root/.cache
+
+FROM chaos-base AS chaos-eval
+
+COPY --from=chdb-builder --chown=10001:10001 /opt/chdb-site /opt/chdb-site
+
+ENV PORT=8080 \
+    CHDB_DATA_DIR=/tmp/chdb \
+    PYTHONPATH=/opt/chdb-site
+
+USER 10001:10001
+
+EXPOSE 8080
+
+CMD ["sh", "-c", "exec python3 -B -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --loop uvloop --no-access-log"]
+
+# ------------------------------------------------------------------------------
+# Target 3 (Default): Consolidated 1-Container Render Sandbox (<= 512 MB)
 # Pulls official Go PID 1 (/actguard) + Rust static musl (/veriledger) + lazy chaos-engine
 # Optional DB isolation: set VERILEDGER_DATABASE_URL to point /veriledger at its own
 # Neon DB/schema; otherwise actguard (outbox_events) and veriledger (veriledger_outbox_events)
