@@ -1,0 +1,103 @@
+[
+  {
+    "apiVersion": "run.googleapis.com/v1",
+    "kind": "Execution",
+    "metadata": {
+      "annotations": {
+        "run.googleapis.com/client-name": "gcloud",
+        "run.googleapis.com/client-version": "596.0.1",
+        "run.googleapis.com/creator": "redacted-operator",
+        "run.googleapis.com/execution-environment": "gen2",
+        "run.googleapis.com/gpu-zonal-redundancy-disabled": "true",
+        "run.googleapis.com/lastModifier": "redacted-operator",
+        "run.googleapis.com/launch-stage": "BETA",
+        "run.googleapis.com/operation-id": "9997adc5-307a-46f7-bbb2-ab4541aa88d1"
+      },
+      "creationTimestamp": "2026-12-23T21:24:31.507179Z",
+      "generation": 1,
+      "labels": {
+        "client.knative.dev/nonce": "lek_zim_vak",
+        "cloud.googleapis.com/location": "us-central1",
+        "run.googleapis.com/job": "u2a-crj-bench",
+        "run.googleapis.com/jobGeneration": "1",
+        "run.googleapis.com/jobResourceVersion": "1798061064811358",
+        "run.googleapis.com/jobUid": "6fb9f12a-dcf8-4acf-bfe2-8b92af248b64"
+      },
+      "name": "u2a-crj-bench-25pjs",
+      "namespace": "664150992983",
+      "ownerReferences": [
+        {
+          "apiVersion": "serving.knative.dev/v1",
+          "blockOwnerDeletion": true,
+          "controller": true,
+          "kind": "Job",
+          "name": "u2a-crj-bench",
+          "uid": "6fb9f12a-dcf8-4acf-bfe2-8b92af248b64"
+        }
+      ],
+      "resourceVersion": "AAZjU8lhypM",
+      "selfLink": "/apis/run.googleapis.com/v1/namespaces/664150992983/executions/u2a-crj-bench-25pjs",
+      "uid": "4e14d2df-1766-4af4-9744-19a7c93b726b"
+    },
+    "spec": {
+      "parallelism": 1,
+      "taskCount": 1,
+      "template": {
+        "spec": {
+          "containers": [
+            {
+              "image": "us-central1-docker.pkg.dev/basespan-demos-prod/demos/u2a-crj-bench@sha256:31a1d4f20f08964d4f356847811294a76227f28bfdf0b00ca85862ffcb970725",
+              "resources": {
+                "limits": {
+                  "cpu": "8",
+                  "memory": "32Gi",
+                  "nvidia.com/gpu": "1"
+                }
+              }
+            }
+          ],
+          "maxRetries": 0,
+          "nodeSelector": {
+            "run.googleapis.com/accelerator": "nvidia-l4"
+          },
+          "sandboxes": {},
+          "serviceAccountName": "664150992983-compute@developer.gserviceaccount.com",
+          "timeoutSeconds": "5400"
+        }
+      }
+    },
+    "status": {
+      "completionTime": "2026-12-23T21:29:29.108537Z",
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-12-23T21:29:29.108537Z",
+          "message": "Execution completed successfully in 3m3.22s.",
+          "status": "True",
+          "type": "Completed"
+        },
+        {
+          "lastTransitionTime": "2026-12-23T21:26:16.257355Z",
+          "message": "Provisioned imported containers.",
+          "status": "True",
+          "type": "ResourcesAvailable"
+        },
+        {
+          "lastTransitionTime": "2026-12-23T21:26:50.733315Z",
+          "message": "Started deployed execution in 34.47s.",
+          "status": "True",
+          "type": "Started"
+        },
+        {
+          "lastTransitionTime": "2026-12-23T21:26:16.124815Z",
+          "message": "Imported container image in 1m44.62s.",
+          "status": "True",
+          "type": "ContainerReady"
+        }
+      ],
+      "logUri": "https://console.cloud.google.com/logs/viewer?project=basespan-demos-prod&advancedFilter=resource.type%3D%22cloud_run_job%22%0Aresource.labels.job_name%3D%22u2a-crj-bench%22%0Aresource.labels.location%3D%22us-central1%22%0Alabels.%22run.googleapis.com/execution_name%22%3D%22u2a-crj-bench-25pjs%22",
+      "observedGeneration": 1,
+      "startTime": "2026-12-23T21:26:25.879373Z",
+      "succeededCount": 1
+    }
+  }
+]

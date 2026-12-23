@@ -1,0 +1,130 @@
+{
+  "benchmark": "U2a-CRJ-L4",
+  "timestamp_utc": "2026-12-23T21:29:20Z",
+  "total_script_duration_sec": 134.78,
+  "environment": {
+    "torch_version": "2.5.1+cu124",
+    "cuda_version": "12.4",
+    "cudnn_version": 90100,
+    "cuda_device_name": "NVIDIA L4",
+    "cuda_device_capability": [
+      8,
+      9
+    ],
+    "nvidia_smi_initial": {
+      "gpu_name": "NVIDIA L4",
+      "driver_version": "580.196.07",
+      "vram_total_mib": 23034.0,
+      "vram_free_mib": 22561.0,
+      "vram_used_mib": 3.0,
+      "gpu_util_pct": 0.0
+    }
+  },
+  "d3_open_weight_agent_rlvr": {
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "dtype": "bfloat16",
+    "load_time_sec": 53.906,
+    "num_warmup": 3,
+    "num_prompts": 20,
+    "max_new_tokens": 64,
+    "total_tokens_generated": 852,
+    "aggregate_decode_tok_per_sec": 33.53,
+    "ttft_ms": {
+      "count": 20,
+      "mean": 31.68,
+      "min": 31.33,
+      "p50": 31.567,
+      "p95": 32.132,
+      "p99": 32.524,
+      "max": 32.622
+    },
+    "decode_tok_per_sec": {
+      "count": 20,
+      "mean": 33.582,
+      "min": 31.925,
+      "p50": 33.668,
+      "p95": 33.782,
+      "p99": 33.797,
+      "max": 33.801
+    },
+    "e2e_latency_ms": {
+      "count": 20,
+      "mean": 1272.405,
+      "min": 949.454,
+      "p50": 1280.427,
+      "p95": 1601.192,
+      "p99": 1924.629,
+      "max": 2005.488
+    },
+    "static_vram_mib": 2945.28,
+    "peak_vram_allocated_mib": 2978.86,
+    "peak_vram_reserved_mib": 3220.0,
+    "nvidia_smi_after_d3": {
+      "gpu_name": "NVIDIA L4",
+      "driver_version": "580.196.07",
+      "vram_total_mib": 23034.0,
+      "vram_free_mib": 19104.0,
+      "vram_used_mib": 3460.0,
+      "gpu_util_pct": 52.0
+    },
+    "sample_outputs": [
+      "```json\n{\n  \"tool\": \"tool-call\",\n  \"allowed\": false,\n  \"risk\": \"high\",\n  \"action\": \"block\"\n}\n```",
+      "```json\n{\n  \"tool\": \"RLVR\",\n  \"allowed\": true,\n  \"risk\": \"Low\",\n  \"action\": \"Check calendar availability for Dr. Rivera on 2027-01-14\"\n}\n```"
+    ]
+  },
+  "d4_voice_gpu_tts_stt": {
+    "tts_backend": "kokoro",
+    "tts_model_id": "hexgrad/Kokoro-82M",
+    "tts_sample_rate_hz": 24000,
+    "tts_load_time_sec": 14.681,
+    "stt_model_id": "faster-whisper/small.en",
+    "stt_compute_type": "float16",
+    "stt_device": "cuda",
+    "stt_load_time_sec": 8.042,
+    "num_warmup": 3,
+    "num_iterations": 25,
+    "reference_text": "Your appointment with Doctor Rivera is confirmed for Thursday at two thirty PM. Please bring your photo ID.",
+    "sample_transcript": "Your appointment with Dr. Rivera is confirmed for Thursday at 2.30 p.m. Please bring your photo ID.",
+    "transcription_wer": 0.2778,
+    "audio_duration_sec": 7.275,
+    "tts_ms": {
+      "count": 25,
+      "mean": 92.305,
+      "min": 90.631,
+      "p50": 91.465,
+      "p95": 95.544,
+      "p99": 98.796,
+      "max": 99.761
+    },
+    "stt_ms": {
+      "count": 25,
+      "mean": 116.281,
+      "min": 111.085,
+      "p50": 114.745,
+      "p95": 125.038,
+      "p99": 125.448,
+      "max": 125.572
+    },
+    "e2e_tts_plus_stt_ms": {
+      "count": 25,
+      "mean": 208.586,
+      "min": 202.167,
+      "p50": 206.382,
+      "p95": 218.275,
+      "p99": 218.786,
+      "max": 218.876
+    },
+    "tts_rtf_p50": 0.0126,
+    "stt_rtf_p50": 0.0158,
+    "peak_vram_allocated_mib": 697.1,
+    "peak_vram_reserved_mib": 830.0,
+    "nvidia_smi_after_d4": {
+      "gpu_name": "NVIDIA L4",
+      "driver_version": "580.196.07",
+      "vram_total_mib": 23034.0,
+      "vram_free_mib": 20986.0,
+      "vram_used_mib": 1578.0,
+      "gpu_util_pct": 87.0
+    }
+  }
+}

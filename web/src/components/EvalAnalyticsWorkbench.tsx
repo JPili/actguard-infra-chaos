@@ -72,23 +72,59 @@ const SIGNED_BENCHMARKS: readonly SignedBenchmarkSpec[] = [
     id: "u4",
     title: "U4 · 3-Node Multi-Silicon On-Demand Benchmark",
     topology:
-      "bench-c3 (c3-standard-4 GVNIC) + bench-n2-kvm (n2-standard-4 /dev/kvm Firecracker) + bench-e2-load (e2-standard-4 k6/ClickHouse)",
+      "bench-c3 (c3-standard-4 Xeon 8481C + GVNIC gve 1.0.0) + bench-n2-kvm (n2-standard-4 /dev/kvm Firecracker v1.10.1) + bench-e2-load (e2-standard-4 k6 + ClickHouse 27.1)",
     guardrail:
-      "12 vCPU <= 32 · max_run_duration=10800s · shutdown -h +175 · EXCLUDE_ALL_CREDITS",
-    artifact_path: "benchmarks/signed/u4-multi-silicon.json",
+      "12 vCPU <= 32 · duration=13.47 min ($0.1252 <= $1.77) · teardown=0 instances, 0 disks · EXCLUDE_ALL_CREDITS",
+    artifact_path: "benchmarks/signed/u4_run_manifest.json",
     checksum_manifest: "benchmarks/signed/sha256sums.txt",
-    status: "pending_signed_run",
+    sha256: "9844abc66c787905eb79e920196b5cfaf7c880c3c865d5f93b6a45f7180740fd",
+    executed_utc: "2026-12-23T22:25:25Z",
+    status: "signed_verified",
+    metrics: [
+      {
+        label: "k6 ActGuard / VeriLedger",
+        value: "1,900.68 RPS (p50=3.47 ms, 0 err) · 637.10 RPS",
+      },
+      {
+        label: "ClickHouse OTel Sink",
+        value: "69,917 spans · 1.96 MiB ZSTD Parquet (2,058,160 B)",
+      },
+      {
+        label: "Firecracker KVM vs wazero",
+        value: "Firecracker p50=243.23 ms vs wazero p50=0.1612 ms",
+      },
+      {
+        label: "Temporal Replay (200x)",
+        value: "p50=0.4758 ms (1,420.8 ops/s) · sha256:00643e01d655",
+      },
+    ],
   },
   {
     id: "u2a-crj",
-    title: "U2a-CRJ · Ephemeral L4 GPU Inference Batch Job",
+    title: "U2a-CRJ · Ephemeral NVIDIA L4 GPU Batch Job",
     topology:
-      "Cloud Run Job (4 vCPU / 32 GiB / 1x NVIDIA L4) · faster-whisper + Kokoro-82M STT/TTS",
+      "Cloud Run Job (8 vCPU / 32 GiB / 1x NVIDIA L4 23,034 MiB, CUDA 12.4) · Qwen/Qwen2.5-1.5B-Instruct (bf16) + Kokoro-82M + faster-whisper/small.en",
     guardrail:
-      "--max-retries=0 · --task-timeout=5400s · --no-gpu-zonal-redundancy",
-    artifact_path: "benchmarks/signed/u2a-crj-l4-stt-tts.json",
+      "--max-retries=0 · --task-timeout=5400s · --no-gpu-zonal-redundancy · exec=3m3.22s",
+    artifact_path: "benchmarks/signed/u2a_crj_l4_benchmark.json",
     checksum_manifest: "benchmarks/signed/sha256sums.txt",
-    status: "pending_signed_run",
+    sha256: "8168fc36c7b19d9c676f4b2493e996211fa994415f6c8d816ebdd31effd408fe",
+    executed_utc: "2026-12-23T21:29:20Z",
+    status: "signed_verified",
+    metrics: [
+      {
+        label: "Qwen2.5-1.5B TTFT & Decode",
+        value: "TTFT p50=31.57 ms · 33.67 tok/s · 2979 MiB VRAM",
+      },
+      {
+        label: "Voice GPU TTS + STT (L4)",
+        value: "Kokoro p50=91.47 ms · Whisper p50=114.75 ms (697.1 MiB)",
+      },
+      {
+        label: "Execution Metadata Digest",
+        value: "sha256:b3db7cf416088fc4dee4b2d23d7dd3f33b5134c8",
+      },
+    ],
   },
 ];
 
@@ -470,18 +506,28 @@ export function EvalAnalyticsWorkbench({
               <article key={item.id} className="signed-card">
                 <div className="preset-title-row">
                   <h3 className="preset-title">{item.title}</h3>
-                  <span className="badge badge--quarantine">
-                    PENDING SIGNED RUN
+                  <span className="badge badge--pass">
+                    SIGNED · SHA-256 VERIFIED
                   </span>
                 </div>
                 <p className="preset-desc">{item.topology}</p>
                 <div className="attr-grid">
+                  {item.metrics.map((metric) => (
+                    <React.Fragment key={metric.label}>
+                      <span className="attr-key">{metric.label}</span>
+                      <span className="attr-val">{metric.value}</span>
+                    </React.Fragment>
+                  ))}
                   <span className="attr-key">Guardrails</span>
                   <span className="attr-val">{item.guardrail}</span>
                   <span className="attr-key">Artifact URI</span>
                   <span className="attr-val">{item.artifact_path}</span>
+                  <span className="attr-key">SHA-256</span>
+                  <span className="attr-val">sha256:{item.sha256}</span>
                   <span className="attr-key">Checksum Proof</span>
-                  <span className="attr-val">{item.checksum_manifest}</span>
+                  <span className="attr-val">
+                    {item.checksum_manifest} ({item.executed_utc})
+                  </span>
                 </div>
               </article>
             ))}

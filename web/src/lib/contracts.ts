@@ -197,6 +197,11 @@ export interface RlvrEvalResponse {
   trace_diff?: Record<string, unknown>;
 }
 
+export interface SignedBenchmarkMetric {
+  label: string;
+  value: string;
+}
+
 export interface SignedBenchmarkSpec {
   id: "u4" | "u2a-crj";
   title: string;
@@ -204,5 +209,8 @@ export interface SignedBenchmarkSpec {
   guardrail: string;
   artifact_path: string;
   checksum_manifest: string;
-  status: "pending_signed_run";
+  sha256: string;
+  executed_utc: string;
+  status: "signed_verified";
+  metrics: SignedBenchmarkMetric[];
 }

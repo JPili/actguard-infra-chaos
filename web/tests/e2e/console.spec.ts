@@ -157,9 +157,16 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
     await page.getByTestId("run-rlvr-btn").click();
     await expect(page.getByTestId("rlvr-reward-badge")).toContainText("reward = 1");
     await page.getByTestId("workbench-tab-signed").click();
-    await expect(page.getByTestId("signed-benchmarks-panel")).toContainText(
-      "c3-standard-4",
-    );
+    const signedPanel = page.getByTestId("signed-benchmarks-panel");
+    await expect(signedPanel).toContainText("SIGNED · SHA-256 VERIFIED");
+    await expect(signedPanel).toContainText("c3-standard-4");
+    await expect(signedPanel).toContainText("1,900.68 RPS");
+    await expect(signedPanel).toContainText("69,917 spans");
+    await expect(signedPanel).toContainText("243.23 ms");
+    await expect(signedPanel).toContainText("0.1612 ms");
+    await expect(signedPanel).toContainText("TTFT p50=31.57 ms");
+    await expect(signedPanel).toContainText("33.67 tok/s");
+    await expect(signedPanel).toContainText("2979 MiB VRAM");
 
     // 6. Verify Tab navigation works across controls
     await page.keyboard.press("Tab");

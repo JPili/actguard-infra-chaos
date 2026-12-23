@@ -17,10 +17,13 @@ This document records explicit operational bounds, intentional non-goals, and ve
 - `services/chaos-engine/app/rlvr.py` runs Hypothesis property generation and shadow-replay OTel diff verification against the in-process deterministic simulator (`0` or `1` binary reward + `trace_diff`).
 - **Non-goal:** There are zero LLM-as-a-judge API calls or external model weights in this repository; RLVR checks deterministic invariant satisfaction rather than open-ended natural-language quality.
 
-## 4. Hardened `U4` 3-Node OpenTofu & Pending Signed Benchmarks
+## 4. Hardened `U4` 3-Node OpenTofu & Signed Silicon Benchmarks
 
-- **`mock_provider` vs. live cloud runs:** `infra/gcp-benchmark/` defines an ephemeral 3-node multi-silicon On-Demand topology (`bench-c3` `c3-standard-4` `GVNIC` + `bench-n2-kvm` `n2-standard-4` `/dev/kvm` + `bench-e2-load` `e2-standard-4`, `12 vCPU <= 32`, `max_run_duration <= 10800s`, `shutdown -h +175`, `EXCLUDE_ALL_CREDITS`). `tofu test` validates expressions and budget guardrails offline via `mock_provider`, while live GCP provisioning remains gated behind manual operator confirmation.
-- **Signed benchmarks pending execution:** Both `U4` (3-node multi-silicon benchmark) and `U2a-CRJ` (ephemeral L4 GPU STT/TTS batch job) remain in `pending_signed_run` state in the UI (`EvalAnalyticsWorkbench.tsx`) until executed and committed with SHA-256 checksums. No unexecuted or synthetic cloud silicon numbers are claimed.
+- **`mock_provider` vs. live cloud runs:** `infra/gcp-benchmark/` defines an ephemeral 3-node multi-silicon On-Demand topology (`bench-c3` `c3-standard-4` `GVNIC` + `bench-n2-kvm` `n2-standard-4` `/dev/kvm` + `bench-e2-load` `e2-standard-4`, `12 vCPU <= 32`, `max_run_duration <= 10800s`, `shutdown -h +175`, `EXCLUDE_ALL_CREDITS`). `tofu test` validates expressions and budget guardrails offline via `mock_provider`.
+- **Signed `U4` & `U2a-CRJ` artifacts (`benchmarks/signed/`):** Both ephemeral benchmark runs completed on `2026-12-23` inside `basespan-demos-prod` and are archived under `benchmarks/signed/` with `sha256sums.txt` (`sha256sum -c sha256sums.txt` verified):
+  - `U4` (`13.47 min`, `$0.1252` <= `$1.77` cap, `0` remaining VMs/disks): `1,900.68 RPS` `k6` against `actguard` (`0` failed requests, `p50=3.47 ms`), `69,917` ClickHouse OTel spans exported (`1.96 MiB` ZSTD Parquet), Firecracker `/dev/kvm` minimal cold boot `p50=243.23 ms` vs `wazero` WASI `deny_host_fs` `p50=0.1612 ms`, and Temporal workflow replay `p50=0.4758 ms`.
+  - `U2a-CRJ` (Cloud Run Job `NVIDIA L4`, `3m3.22s` execution): `Qwen/Qwen2.5-1.5B-Instruct` (`bfloat16`) TTFT `p50=31.57 ms`, `33.67 tok/s` decode `p50`, `2979 MiB` peak VRAM, plus `Kokoro-82M` TTS `p50=91.47 ms` and `faster-whisper/small.en` STT `p50=114.75 ms` (`697.1 MiB` VRAM).
+  - These numbers reflect bounded ephemeral runs on `us-central1` hardware and are not continuously re-run on every CI commit.
 
 ## 5. Edge Cache, Daily Caps & `OfflineChaosSimulator`
 

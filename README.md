@@ -26,7 +26,7 @@ All local execution, tests, and UI flows run in **standalone `demo` mode** (`sta
 |  Browser (Static Next.js 15 Console - output: 'export', static edge)        |
 |  - Chaos Presets & 202 Warm-Up FSM  - Embedded chDB Q1..Q4 Analytics Lab   |
 |  - Hypothesis RLVR Binary Grader    - Clickable W3C Trace Waterfall         |
-|  - Signed U4 / U2a-CRJ Artifact Explorer (pending until signed run lands)   |
+|  - Signed U4 / U2a-CRJ Artifact Explorer (SHA-256 verified)                 |
 +--------------------------------------+--------------------------------------+
                                        | HTTPS (Same-Origin, <=16 KB JSON)
                                        v
@@ -79,7 +79,7 @@ flowchart LR
 | `charts/actguard/` | Helm v3 chart (`PDB`, `HPA`, default-deny `NetworkPolicy`, non-root `readOnlyRootFilesystem`, OTel Collector). |
 | `infra/gcp/`, `infra/aws/`, `infra/gcp-benchmark/` | Modular OpenTofu 1.8+ IaC: `$0/mo` zero-idle GCP & AWS stacks plus the ephemeral `U4` 3-node multi-silicon benchmark (`c3-standard-4` `GVNIC` + `n2-standard-4` `/dev/kvm` Firecracker + `e2-standard-4`) with `tests/*.tftest.hcl`. |
 | `docker/` | Multi-target `Dockerfile`: `chaos-eval` (`PORT=8080`, `chDB` + `chaos-engine`, `0` GHCR pulls), `standalone-ci` (`PORT=8000`, Go supervisor + Rust verifier), and `render-consolidated` (`<= 512 MB`). |
-| `benchmarks/` | `k6` load/pod-kill chaos scripts and offline Python benchmark (`bench_local.py`) used by `make bench`. |
+| `benchmarks/` | `k6` load/pod-kill chaos scripts, offline Python benchmark (`bench_local.py`), and signed `U4` / `U2a-CRJ` evidence (`benchmarks/signed/` + `sha256sums.txt`). |
 | `.github/workflows/ci.yml` | Full CI matrix: Python (`pytest`, `chDB`, `RLVR`, `mypy`, `ruff`, `bandit`), Edge/Web/Playwright, hygiene gates, Helm/OpenTofu/Checkov/TFLint, `trivy@v0.36.0`, 3-node `kind` pod-kill, and `gitleaks`. |
 
 ---

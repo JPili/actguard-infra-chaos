@@ -521,4 +521,36 @@ describe("OfflineChaosSimulator", () => {
     expect(rlvrLive.demoRuntime).toBe("edge-fallback");
     expect(rlvrLive.fallbackReason).toBe("daily-write-cap");
   });
+
+  it("matches signed U4 and U2a-CRJ artifact digests in benchmarks/signed/sha256sums.txt", () => {
+    const sumsPath = path.resolve(
+      __dirname,
+      "../../../benchmarks/signed/sha256sums.txt",
+    );
+    const sumsText = fs.readFileSync(sumsPath, "utf-8");
+    expect(sumsText).toContain(
+      "9844abc66c787905eb79e920196b5cfaf7c880c3c865d5f93b6a45f7180740fd  u4_run_manifest.json",
+    );
+    expect(sumsText).toContain(
+      "7f194249437f1b994582838353f2c1fa6d27493855458d9e1388c34d6ab49e5a  e2_otel_telemetry.parquet",
+    );
+    expect(sumsText).toContain(
+      "8168fc36c7b19d9c676f4b2493e996211fa994415f6c8d816ebdd31effd408fe  u2a_crj_l4_benchmark.json",
+    );
+
+    const workbenchSrc = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../src/components/EvalAnalyticsWorkbench.tsx",
+      ),
+      "utf-8",
+    );
+    expect(workbenchSrc).not.toContain("pending_signed_run");
+    expect(workbenchSrc).toContain(
+      "9844abc66c787905eb79e920196b5cfaf7c880c3c865d5f93b6a45f7180740fd",
+    );
+    expect(workbenchSrc).toContain(
+      "8168fc36c7b19d9c676f4b2493e996211fa994415f6c8d816ebdd31effd408fe",
+    );
+  });
 });
