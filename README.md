@@ -3,7 +3,9 @@
 [![CI](https://github.com/JPili/actguard-infra-chaos/actions/workflows/ci.yml/badge.svg)](https://github.com/JPili/actguard-infra-chaos/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Infrastructure kit, deterministic exogenous chaos and RLVR evaluation engine, embedded `chDB` OTel analytics (`Q1..Q4`), hardened 3-node multi-silicon OpenTofu benchmark topology (`U4`), Cloudflare Workers edge gateway (`OfflineChaosSimulator`), and static W3C Trace Waterfall console for the **ActGuard Distributed Suite**.
+Infrastructure kit, deterministic exogenous chaos and RLVR evaluation engine, embedded `chDB` OTel analytics (`Q1..Q4`) paired with signed ClickHouse local OTel Parquet benchmarks (`69,917` spans in `27.9 ms`), signed Cloud Run Job `NVIDIA L4` RLVR benchmarks (`Qwen2.5-1.5B-Instruct`, `31.57 ms` p50 TTFT / `33.67 tok/s`), hardened 3-node multi-silicon OpenTofu benchmark topology (`U4`), Cloudflare Workers edge gateway (`OfflineChaosSimulator`), and static W3C Trace Waterfall console on Google Cloud Run (`actguard-chaos-eval`, `min=0`) for the **ActGuard Distributed Suite**.
+
+**Live Sandbox (zero-login):** https://actguard-infra-chaos-edge.basespan.workers.dev
 
 All local execution, tests, and UI flows run in **standalone `demo` mode** (`standalone_simulator` + in-memory/SQLite ring buffer + analytical fallback) with zero external cloud, database, Kafka, or LLM credentials required.
 
@@ -14,8 +16,9 @@ All local execution, tests, and UI flows run in **standalone `demo` mode** (`sta
 | Repository | Role | Core Stack | Live Edge Console |
 | :--- | :--- | :--- | :--- |
 | [`JPili/actguard`](https://github.com/JPili/actguard) | Policy Engine, Durable Outbox, `wazero` WASI, Temporal Replayer, `suite-core` PID 1 & Sole `12h` Suite Cron | Go 1.27, PostgreSQL/Neon, Managed Serverless Kafka (`ntail.io`), Cloudflare Workers + `GlobalGateDO` | [actguard-console.basespan.workers.dev](https://actguard-console.basespan.workers.dev) |
-| [`JPili/veriledger`](https://github.com/JPili/veriledger) | Cryptographic SHA-256 / Merkle Audit Ledger, Kani/WASM Verifier, ISO 20022/USDC Tie-Out & `U5` Cron | Rust Cargo workspace (static musl + WASM), Tonic gRPC + Axum REST, Cloudflare Workers | [veriledger-edge.basespan.workers.dev](https://veriledger-edge.basespan.workers.dev) |
-| [`JPili/actguard-infra-chaos`](https://github.com/JPili/actguard-infra-chaos) | Exogenous Chaos/RLVR Engine, Embedded `chDB` `Q1..Q4`, `chaos-eval` Target, Helm v3, GCP/AWS/U4 OpenTofu & Trace Bench | Python 3.12 FastAPI (`chDB`, Hypothesis RLVR, `0` `grpcio`), Helm v3, OpenTofu 1.8+, `kind`, `k6`, Cloudflare Workers | [actguard-infra-chaos-edge.basespan.workers.dev](https://actguard-infra-chaos-edge.basespan.workers.dev) |
+| [`JPili/veriledger`](https://github.com/JPili/veriledger) | Cryptographic SHA-256 / Merkle Audit Ledger, Kani/WASM Verifier (`127 KB`), ClickHouse Sink CI, ISO 20022/USDC Tie-Out & `U5` Cron | Rust Cargo workspace (static musl + WASM), Tonic gRPC + Axum REST, Cloudflare Workers | [veriledger-edge.basespan.workers.dev](https://veriledger-edge.basespan.workers.dev) |
+| **[`JPili/actguard-infra-chaos`](https://github.com/JPili/actguard-infra-chaos)** | Exogenous Chaos/RLVR Engine, Embedded `chDB` `Q1..Q4`, Signed ClickHouse Local & L4 Benchmarks, `chaos-eval` Target, Helm v3, GCP/AWS/U4 OpenTofu & Trace Bench | Python 3.12 FastAPI (`chDB`, Hypothesis RLVR, `0` `grpcio`), Helm v3, OpenTofu 1.8+, `kind`, `k6`, Cloud Run, Cloudflare Workers | [actguard-infra-chaos-edge.basespan.workers.dev](https://actguard-infra-chaos-edge.basespan.workers.dev) |
+| [`JPili/turnbench-rtc`](https://github.com/JPili/turnbench-rtc) | Real-Time WebRTC Loopback, `AudioWorklet` Barge-In Probe, Bounded Queue Lab, LiveKit `45s` TTL Gate & Signed L4 Voice Benchmarks | Next.js 15, TypeScript 5.7, WebRTC, LiveKit SFU, Cloud Run Job NVIDIA L4, Cloudflare Workers | [turnbench-rtc.basespan.workers.dev](https://turnbench-rtc.basespan.workers.dev) |
 
 ---
 
@@ -129,8 +132,8 @@ curl -sS -X POST http://127.0.0.1:8000/v1/evals/rlvr \
   `docker build --target chaos-eval -f docker/Dockerfile -t actguard-chaos-eval:latest .`
 - **Self-Contained CI / Local Sandbox (`--target standalone-ci`, `PORT=8000`):**
   `docker build --target standalone-ci -f docker/Dockerfile -t actguard-chaos:ci .`
-- **Consolidated 1-Container Render Image (`render-consolidated`):**
-  `docker build -f docker/Dockerfile -t actguard-render:latest .`
+- **Optional Consolidated 1-Container Target (`render-consolidated`, `<= 512 MB`):**
+  `docker build -f docker/Dockerfile -t actguard-consolidated:latest .`
 - **Docker Compose (local sandbox):** `docker compose -f docker/docker-compose.yml up --build`
 - **Helm (`kind` 3-node chaos overlay):** `helm upgrade --install actguard charts/actguard -f charts/actguard/values-kind.yaml`
 - **Cloudflare Workers + Static Assets:** `cd web && npm run build && cd ../edge && npx wrangler deploy`
