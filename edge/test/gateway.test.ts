@@ -939,7 +939,8 @@ describe("ActGuard Edge Gateway", () => {
     expect(assetResp.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(await assetResp.text()).toContain("static asset");
 
-    expect(calledUrls.some((u) => u.endsWith("/healthz"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/readyz"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/healthz"))).toBe(false);
     expect(calledUrls.some((u) => u.endsWith("/v1/ledger?limit=25"))).toBe(true);
     expect(calledUrls.some((u) => u.endsWith("/v1/ledger/verify"))).toBe(true);
     expect(calledUrls.some((u) => u.endsWith("/actguard.v1.ChaosService/RunScenario"))).toBe(
@@ -1183,7 +1184,7 @@ describe("ActGuard Edge Gateway", () => {
       const u = input instanceof Request ? input.url : String(input);
       const reqHeaders = new Headers(init?.headers);
 
-      if (u.endsWith("/healthz")) {
+      if (u.endsWith("/readyz")) {
         seenHealthSecret = reqHeaders.get("x-origin-secret");
         return new Response(JSON.stringify({ status: "ok" }), {
           status: 200,
@@ -1481,26 +1482,69 @@ describe("ActGuard Edge Gateway", () => {
     expect(dailyCapResp.headers.get("x-fallback-reason")).toBe("daily-write-cap");
     expect(fetchSpy.mock.calls.length).toBe(hitsBeforeDaily);
 
-    // 4. 402 and non-JSON 404 fail-fast on direct proxy to Tier-2 HTTP 200
-    for (const statusCode of [402, 404] as const) {
+    // 4. 402 on API and non-JSON 404 on /api/healthz and /healthz (-> /readyz) fail-fast to Tier-2 HTTP 200;
+    //    non-health plain-text 404 on /api/ledger/verify passes through without poisoning billingState
+    sql.billingState = null;
+    globalThis.fetch = vi.fn(async () =>
+      new Response("<html>402</html>", {
+        status: 402,
+        headers: { "content-type": "text/html" },
+      }),
+    ) as unknown as typeof fetch;
+    const r402 = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger/verify", {
+        headers: { "cf-connecting-ip": "198.51.100.164" },
+      }),
+      env,
+      ctx,
+    );
+    expect(r402.status).toBe(200);
+    expect(r402.headers.get("x-fallback-reason")).toBe("billing-paused-403");
+
+    for (const healthPath of ["/api/healthz", "/healthz"] as const) {
       sql.billingState = null;
-      globalThis.fetch = vi.fn(async () =>
-        new Response(`<html>${statusCode}</html>`, {
-          status: statusCode,
+      let probedUrl = "";
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        probedUrl = input instanceof Request ? input.url : String(input);
+        return new Response("<html>404</html>", {
+          status: 404,
           headers: { "content-type": "text/html" },
-        }),
-      ) as unknown as typeof fetch;
+        });
+      }) as unknown as typeof fetch;
 
       const r = await worker.fetch(
-        new Request("https://actguard.example.com/api/ledger/verify", {
+        new Request(`https://actguard.example.com${healthPath}`, {
           headers: { "cf-connecting-ip": "198.51.100.164" },
         }),
         env,
         ctx,
       );
       expect(r.status).toBe(200);
+      expect(r.headers.get("x-demo-runtime")).toBe("offline-simulator");
       expect(r.headers.get("x-fallback-reason")).toBe("billing-paused-403");
+      expect(probedUrl.endsWith("/readyz")).toBe(true);
+      expect((sql.billingState as { paused?: number } | null)?.paused).toBe(1);
     }
+
+    sql.billingState = null;
+    globalThis.fetch = vi.fn(async () =>
+      new Response("ledger entry not found", {
+        status: 404,
+        headers: { "content-type": "text/plain" },
+      }),
+    ) as unknown as typeof fetch;
+    const verify404 = await worker.fetch(
+      new Request("https://actguard.example.com/api/ledger/verify", {
+        headers: { "cf-connecting-ip": "198.51.100.164" },
+      }),
+      env,
+      ctx,
+    );
+    expect(verify404.status).toBe(404);
+    expect(verify404.headers.get("x-demo-runtime")).toBe("live-origin");
+    expect(verify404.headers.get("cache-control")).toBe("no-store");
+    expect(await verify404.text()).toBe("ledger entry not found");
+    expect(sql.billingState).toBeNull();
 
     // 5. FORCE_EDGE_FALLBACK=true serves 100% HTTP 200 across all endpoints with 0 Neon/origin fetches
     const zeroSpy = vi.fn(async () => new Response("unexpected", { status: 500 }));
@@ -1531,5 +1575,174 @@ describe("ActGuard Edge Gateway", () => {
     expect(mutKv.status).toBe(200);
     expect(mutKv.headers.get("x-fallback-reason")).toBe("kv-force");
     expect(zeroSpy).not.toHaveBeenCalled();
+  });
+
+  it("R1: enforces allowlist (404 unknown, 405 wrong method, HEAD empty body), /healthz -> /readyz, and 10x 404-flood anti-poisoning", async () => {
+    const calledUrls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = input instanceof Request ? input.url : String(input);
+      calledUrls.push(u);
+      if (u.endsWith("/readyz")) {
+        return new Response(JSON.stringify({ ready: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.includes("/v1/spans")) {
+        return new Response(JSON.stringify({ schema: "actguard.v1", total_in_ring: 0, ring_max: 5000, spans: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.includes("/v1/ledger/verify")) {
+        return new Response(JSON.stringify({ schema: "veriledger.v1", total_events: 0, chain_intact: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.includes("/v1/ledger")) {
+        return new Response(JSON.stringify({ schema: "veriledger.v1", total_events: 0, chain_intact: true, head_hash: "sha256:" + "0".repeat(64), events: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.includes("/v1/analytics/chdb")) {
+        return new Response(JSON.stringify({ query: "Q1", engine: "chdb", rows: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ schema: "actguard.v1", status: "completed" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const { env, sql } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    // 1. 10x 404-flood on unknown /api/* and unknown ConnectRPC method -> 404 JSON, 0 origin calls, 0 billing poisoning
+    for (let i = 1; i <= 10; i++) {
+      const target =
+        i === 10
+          ? "https://actguard.example.com/actguard.v1.ChaosService/UnknownMethod"
+          : i % 2 === 0
+            ? "https://actguard.example.com/api/unknown/route"
+            : `https://actguard.example.com/api/v1/nonexistent-probe-${i}`;
+      const resp = await worker.fetch(
+        new Request(target, {
+          method: i === 10 ? "POST" : "GET",
+          headers: { "cf-connecting-ip": "198.51.100.210" },
+        }),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(404);
+      expect(resp.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(resp.headers.get("cache-control")).toBe("no-store");
+      expect(resp.headers.get("content-security-policy")).toBe("default-src 'none'");
+      expect(resp.headers.get("x-content-type-options")).toBe("nosniff");
+    }
+    expect(calledUrls.length).toBe(0);
+    expect(sql.billingState).toBeNull();
+    expect(sql.readRate.size).toBe(0);
+
+    // 2. Subsequent GET /api/snapshot, GET /api/healthz, and GET /healthz remain live-origin and hit /readyz (never /healthz)
+    const snapResp = await worker.fetch(
+      new Request("https://actguard.example.com/api/snapshot"),
+      env,
+      ctx,
+    );
+    expect(snapResp.status).toBe(200);
+    expect(snapResp.headers.get("x-demo-runtime")).toBe("live-origin");
+
+    for (const hPath of ["/healthz", "/api/healthz"]) {
+      const hResp = await worker.fetch(
+        new Request(`https://actguard.example.com${hPath}`),
+        env,
+        ctx,
+      );
+      expect(hResp.status).toBe(200);
+      expect(hResp.headers.get("x-demo-runtime")).toBe("live-origin");
+    }
+    expect(calledUrls.some((u) => u.endsWith("/readyz"))).toBe(true);
+    expect(calledUrls.some((u) => u.endsWith("/healthz"))).toBe(false);
+
+    // 3. 405 Method Not Allowed on known routes with 0 origin calls
+    const callsBefore405 = calledUrls.length;
+    for (const [method, path, expectedAllow] of [
+      ["POST", "/api/ledger", "GET, HEAD"],
+      ["GET", "/api/chaos/run", "POST"],
+      ["GET", "/actguard.v1.ChaosService/RunScenario", "POST"],
+    ] as const) {
+      const resp = await worker.fetch(
+        new Request(`https://actguard.example.com${path}`, { method }),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(405);
+      expect(resp.headers.get("allow")).toBe(expectedAllow);
+      expect(resp.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(resp.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(calledUrls.length).toBe(callsBefore405);
+
+    // 4. HEAD returns 200 with empty body on read/health routes
+    for (const path of [
+      "/healthz",
+      "/api/healthz",
+      "/api/readyz",
+      "/api/snapshot",
+      "/api/spans",
+      "/api/ledger",
+      "/api/ledger/verify",
+      "/api/analytics/chdb?query=Q1",
+      "/api/chaos/runs/idem-head-01",
+    ]) {
+      const resp = await worker.fetch(
+        new Request(`https://actguard.example.com${path}`, { method: "HEAD" }),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(200);
+      expect(await resp.text()).toBe("");
+    }
+
+    // 5. Malformed percent-encoded / traversal chaos run keys return 404 JSON (0 500s, 0 origin calls)
+    const callsBeforeBadKeys = calledUrls.length;
+    for (const badPath of [
+      "/api/chaos/runs/%ZZ",
+      "/api/chaos/runs/%E0%A4%A",
+      "/api/chaos/runs/%2e%2e",
+      "/api/chaos/runs/%2e%2e%2freadyz",
+      "/api/chaos/runs/..",
+    ]) {
+      const resp = await worker.fetch(
+        new Request(`https://actguard.example.com${badPath}`, {
+          headers: { "cf-connecting-ip": "198.51.100.213" },
+        }),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(404);
+      expect(resp.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(resp.headers.get("cache-control")).toBe("no-store");
+      expect(resp.headers.get("content-security-policy")).toBe("default-src 'none'");
+      expect(resp.headers.get("x-content-type-options")).toBe("nosniff");
+    }
+    expect(calledUrls.length).toBe(callsBeforeBadKeys);
+
+    // Valid chaos run keys (hyphenated, underscored, UUID) still pass allowlist
+    for (const validKey of [
+      "chaos-run_1",
+      "00000000-0000-4000-8000-000000000201",
+    ]) {
+      const resp = await worker.fetch(
+        new Request(`https://actguard.example.com/api/chaos/runs/${validKey}`),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(200);
+    }
   });
 });

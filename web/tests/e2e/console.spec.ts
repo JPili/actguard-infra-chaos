@@ -29,6 +29,14 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
         page.on("pageerror", (err) => {
           pageErrors.push(err.message);
         });
+        await page.addInitScript(() => {
+          window.addEventListener("securitypolicyviolation", (ev) => {
+            (window as unknown as { __cspViolations?: string[] }).__cspViolations ??= [];
+            (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+              `${ev.violatedDirective}:${ev.blockedURI}`,
+            );
+          });
+        });
 
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto(`/?state=${state}`, { waitUntil: "networkidle" });
@@ -49,6 +57,10 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
         await expect(page.getByTestId("suite-link-chaos-bench")).toHaveAttribute(
           "aria-current",
           "page",
+        );
+        await expect(page.getByTestId("suite-link-turnbench-rtc")).toHaveAttribute(
+          "href",
+          "https://turnbench-rtc.basespan.workers.dev",
         );
 
         if (state === "warming_up") {
@@ -77,7 +89,13 @@ test.describe("ActGuard Chaos & W3C Trace Console E2E", () => {
             document.documentElement.scrollWidth >
             document.documentElement.clientWidth,
         );
+        const cspViolations = await page.evaluate(
+          () =>
+            (window as unknown as { __cspViolations?: string[] })
+              .__cspViolations ?? [],
+        );
         expect(overflow).toBe(false);
+        expect(cspViolations).toEqual([]);
         expect(consoleErrors).toEqual([]);
         expect(pageErrors).toEqual([]);
       });

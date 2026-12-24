@@ -27,6 +27,11 @@ const SUITE_CONSOLES: readonly SuiteConsoleLink[] = [
     href: "https://actguard-infra-chaos-edge.basespan.workers.dev",
     current: true,
   },
+  {
+    id: "turnbench-rtc",
+    label: "TurnBench RTC",
+    href: "https://turnbench-rtc.basespan.workers.dev",
+  },
 ];
 
 export function SuiteNavStrip() {

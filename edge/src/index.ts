@@ -962,10 +962,10 @@ async function fetchCachedReadRouteFresh(
     };
   }
 
-  if (upstreamResp.status === 403 || upstreamResp.status === 404) {
+  if (upstreamResp.status === 403) {
     const check = await isStructuredAppErrorJson(upstreamResp);
     if (!check.isAppError) {
-      await recordBillingPaused(env, upstreamResp.status);
+      await recordBillingPaused(env, 403);
       return {
         response: fallbackJsonResponse(
           kind === "spans" ? simulateOfflineSpans() : simulateOfflineLedger(),
@@ -978,7 +978,23 @@ async function fetchCachedReadRouteFresh(
     return {
       response: withTraceAndCacheHeaders(
         new Response(check.bodyText, {
-          status: upstreamResp.status,
+          status: 403,
+          statusText: upstreamResp.statusText,
+          headers: upstreamResp.headers,
+        }),
+        traceparent,
+        "no-store",
+        "live-origin",
+      ),
+    };
+  }
+
+  if (upstreamResp.status === 404) {
+    const bodyText = await upstreamResp.text();
+    return {
+      response: withTraceAndCacheHeaders(
+        new Response(bodyText, {
+          status: 404,
           statusText: upstreamResp.statusText,
           headers: upstreamResp.headers,
         }),
@@ -1240,12 +1256,13 @@ async function fetchSnapshotFresh(
         ),
       };
     }
-    if (spansResp.status === 403 || spansResp.status === 404 || ledgerResp.status === 403 || ledgerResp.status === 404) {
-      const targetResp =
-        spansResp.status === 403 || spansResp.status === 404 ? spansResp : ledgerResp;
+    if (spansResp.status === 403 || ledgerResp.status === 403) {
+      const targetResp = spansResp.status === 403 ? spansResp : ledgerResp;
+      const otherResp = targetResp === spansResp ? ledgerResp : spansResp;
       const check = await isStructuredAppErrorJson(targetResp);
+      await otherResp.body?.cancel().catch(() => {});
       if (!check.isAppError) {
-        await recordBillingPaused(env, targetResp.status);
+        await recordBillingPaused(env, 403);
         return {
           response: fallbackJsonResponse(
             {
@@ -1260,6 +1277,36 @@ async function fetchSnapshotFresh(
           ),
         };
       }
+      return {
+        response: withTraceAndCacheHeaders(
+          new Response(check.bodyText, {
+            status: 403,
+            statusText: targetResp.statusText,
+            headers: targetResp.headers,
+          }),
+          traceparent,
+          "no-store",
+          "live-origin",
+        ),
+      };
+    }
+    if (spansResp.status === 404 || ledgerResp.status === 404) {
+      const targetResp = spansResp.status === 404 ? spansResp : ledgerResp;
+      const otherResp = targetResp === spansResp ? ledgerResp : spansResp;
+      const bodyText = await targetResp.text();
+      await otherResp.body?.cancel().catch(() => {});
+      return {
+        response: withTraceAndCacheHeaders(
+          new Response(bodyText, {
+            status: 404,
+            statusText: targetResp.statusText,
+            headers: targetResp.headers,
+          }),
+          traceparent,
+          "no-store",
+          "live-origin",
+        ),
+      };
     }
     if (isWarmupStatus(spansResp.status) || isWarmupStatus(ledgerResp.status)) {
       await Promise.all([
@@ -1410,6 +1457,7 @@ async function handleProxiedOrFallback(
   fallbackFactory: (reason: FallbackReason) => Response,
   bodyBytes?: Uint8Array,
   extraHeaders?: Record<string, string>,
+  isHealthProbe = false,
 ): Promise<Response> {
   let resp: Response;
   try {
@@ -1431,15 +1479,33 @@ async function handleProxiedOrFallback(
     return fallbackFactory("billing-paused-403");
   }
 
-  if (resp.status === 403 || resp.status === 404) {
+  if (resp.status === 403) {
     const check = await isStructuredAppErrorJson(resp);
     if (!check.isAppError) {
-      await recordBillingPaused(env, resp.status);
+      await recordBillingPaused(env, 403);
       return fallbackFactory("billing-paused-403");
     }
     return withTraceAndCacheHeaders(
       new Response(check.bodyText, {
-        status: resp.status,
+        status: 403,
+        statusText: resp.statusText,
+        headers: resp.headers,
+      }),
+      traceparent,
+      "no-store",
+      "live-origin",
+    );
+  }
+
+  if (resp.status === 404) {
+    const check = await isStructuredAppErrorJson(resp);
+    if (isHealthProbe && !check.isAppError) {
+      await recordBillingPaused(env, 404);
+      return fallbackFactory("billing-paused-403");
+    }
+    return withTraceAndCacheHeaders(
+      new Response(check.bodyText, {
+        status: 404,
         statusText: resp.statusText,
         headers: resp.headers,
       }),
@@ -1457,6 +1523,59 @@ async function handleProxiedOrFallback(
   return withTraceAndCacheHeaders(resp, traceparent, "no-store", "live-origin");
 }
 
+const ALLOWED_CHAOS_RPC_METHODS = new Set([
+  "RunScenario",
+  "GetRun",
+  "ListSpans",
+  "VerifyLedger",
+]);
+
+const SAFE_CHAOS_RUN_KEY_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isSafeChaosRunKeySegment(rawSegment: string): boolean {
+  if (!SAFE_CHAOS_RUN_KEY_RE.test(rawSegment)) {
+    return false;
+  }
+  try {
+    const decoded = decodeURIComponent(rawSegment);
+    return SAFE_CHAOS_RUN_KEY_RE.test(decoded);
+  } catch {
+    return false;
+  }
+}
+
+function matchAllowedChaosMethods(pathname: string): readonly string[] | null {
+  switch (pathname) {
+    case "/healthz":
+    case "/api/healthz":
+    case "/api/readyz":
+    case "/api/spans":
+    case "/api/ledger":
+    case "/api/snapshot":
+    case "/api/ledger/verify":
+    case "/api/analytics/chdb":
+      return ["GET", "HEAD"];
+    case "/api/chaos/run":
+    case "/api/webhooks/stripe-test":
+    case "/api/evals/rlvr":
+      return ["POST"];
+    default:
+      break;
+  }
+  if (pathname.startsWith("/api/chaos/runs/")) {
+    const rawKey = pathname.slice("/api/chaos/runs/".length);
+    if (!rawKey.includes("/") && isSafeChaosRunKeySegment(rawKey)) {
+      return ["GET", "HEAD"];
+    }
+    return null;
+  }
+  if (pathname.startsWith("/actguard.v1.ChaosService/")) {
+    const rpcMethod = pathname.slice("/actguard.v1.ChaosService/".length);
+    return ALLOWED_CHAOS_RPC_METHODS.has(rpcMethod) ? ["POST"] : null;
+  }
+  return null;
+}
+
 async function routeFetch(
   request: Request,
   env: EdgeEnv,
@@ -1467,7 +1586,11 @@ async function routeFetch(
   const pathname = url.pathname;
   const initialTrace = resolveTraceContext(request.headers.get("traceparent"));
 
-  if (!pathname.startsWith("/api/") && !pathname.startsWith("/actguard.v1.ChaosService/")) {
+  if (
+    pathname !== "/healthz" &&
+    !pathname.startsWith("/api/") &&
+    !pathname.startsWith("/actguard.v1.ChaosService/")
+  ) {
     if (env.ASSETS) {
       return { response: await env.ASSETS.fetch(request), isApiOrHealth: false };
     }
@@ -1483,9 +1606,38 @@ async function routeFetch(
     };
   }
 
+  const allowedMethods = matchAllowedChaosMethods(pathname);
+  if (!allowedMethods) {
+    return {
+      response: jsonError(
+        404,
+        "NOT_FOUND",
+        "not_found",
+        `Unsupported edge API route: ${request.method} ${pathname}`,
+        initialTrace.traceparent,
+      ),
+      isApiOrHealth: true,
+    };
+  }
+  if (!allowedMethods.includes(request.method)) {
+    return {
+      response: jsonError(
+        405,
+        "METHOD_NOT_ALLOWED",
+        "invalid_argument",
+        `Method ${request.method} not allowed for ${pathname}`,
+        initialTrace.traceparent,
+        { Allow: allowedMethods.join(", ") },
+      ),
+      isApiOrHealth: true,
+    };
+  }
+
+  const isGetOrHead = request.method === "GET" || request.method === "HEAD";
+
   const apiResult = async (): Promise<Response> => {
     // 1. Health & Ready probes (exempt from rate limits)
-    if (request.method === "GET" && pathname === "/api/healthz") {
+    if (isGetOrHead && (pathname === "/healthz" || pathname === "/api/healthz")) {
       const fb = await checkEdgeFallbackState(env);
       if (fb.forceFallback) {
         return fallbackJsonResponse(
@@ -1500,7 +1652,7 @@ async function routeFetch(
         return unconfiguredOriginResponse(initialTrace.traceparent);
       }
       return handleProxiedOrFallback(
-        `${engineBase}/healthz`,
+        `${engineBase}/readyz`,
         "GET",
         initialTrace.traceparent,
         env,
@@ -1512,10 +1664,13 @@ async function routeFetch(
             reason,
             "offline-simulator",
           ),
+        undefined,
+        undefined,
+        true,
       );
     }
 
-    if (request.method === "GET" && pathname === "/api/readyz") {
+    if (isGetOrHead && pathname === "/api/readyz") {
       const fb = await checkEdgeFallbackState(env);
       if (fb.forceFallback) {
         return fallbackJsonResponse(
@@ -1558,19 +1713,19 @@ async function routeFetch(
     }
 
     // 2. Cached Neon HTTP / Upstream read endpoints (0 Render wakes when NEON_HTTP_URL is set)
-    if (request.method === "GET" && pathname === "/api/spans") {
+    if (isGetOrHead && pathname === "/api/spans") {
       return handleCachedReadRoute(request, env, ctx, initialTrace.traceparent, "spans");
     }
 
-    if (request.method === "GET" && pathname === "/api/ledger") {
+    if (isGetOrHead && pathname === "/api/ledger") {
       return handleCachedReadRoute(request, env, ctx, initialTrace.traceparent, "ledger");
     }
 
-    if (request.method === "GET" && pathname === "/api/snapshot") {
+    if (isGetOrHead && pathname === "/api/snapshot") {
       return handleSnapshotRoute(request, env, ctx, initialTrace.traceparent);
     }
 
-    if (request.method === "GET" && pathname === "/api/ledger/verify") {
+    if (isGetOrHead && pathname === "/api/ledger/verify") {
       const readAllowed = await checkReadRateLimit(request, env);
       if (!readAllowed) {
         return jsonError(
@@ -1687,7 +1842,7 @@ async function routeFetch(
     }
 
     // 2b. Pinned chDB analytics route: GET /api/analytics/chdb -> /v1/analytics/chdb
-    if (request.method === "GET" && pathname === "/api/analytics/chdb") {
+    if (isGetOrHead && pathname === "/api/analytics/chdb") {
       const readAllowed = await checkReadRateLimit(request, env);
       if (!readAllowed) {
         return jsonError(
@@ -1745,10 +1900,21 @@ async function routeFetch(
     }
 
     // 3. Poll endpoint: GET /api/chaos/runs/{idempotency_key} (exempt from rate limit)
-    if (request.method === "GET" && pathname.startsWith("/api/chaos/runs/")) {
-      const idempotencyKey = decodeURIComponent(
-        pathname.slice("/api/chaos/runs/".length),
-      );
+    if (isGetOrHead && pathname.startsWith("/api/chaos/runs/")) {
+      let idempotencyKey = "";
+      try {
+        idempotencyKey = decodeURIComponent(
+          pathname.slice("/api/chaos/runs/".length),
+        );
+      } catch {
+        return jsonError(
+          400,
+          "INVALID_IDEMPOTENCY_KEY",
+          "invalid_argument",
+          "Malformed idempotency_key path segment",
+          initialTrace.traceparent,
+        );
+      }
       if (!idempotencyKey || idempotencyKey.includes("/")) {
         return jsonError(
           400,
@@ -2073,7 +2239,16 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const { response, isApiOrHealth } = await routeFetch(request, env, ctx);
-    return applySecurityHeaders(response, isApiOrHealth);
+    const secured = applySecurityHeaders(response, isApiOrHealth);
+    if (request.method === "HEAD") {
+      await secured.body?.cancel().catch(() => {});
+      return new Response(null, {
+        status: secured.status,
+        statusText: secured.statusText,
+        headers: secured.headers,
+      });
+    }
+    return secured;
   },
 
   async scheduled(
