@@ -1026,6 +1026,20 @@ async function fetchCachedReadRouteFresh(
     };
   }
 
+  if (upstreamResp.status >= 500) {
+    await upstreamResp.body?.cancel().catch(() => {});
+    return {
+      response: fallbackJsonResponse(
+        kind === "spans"
+          ? simulateOfflineSpans(url.searchParams.get("trace_id") ?? undefined)
+          : simulateOfflineLedger(),
+        traceparent,
+        "origin-unreachable",
+        "offline-simulator",
+      ),
+    };
+  }
+
   return {
     response: withTraceAndCacheHeaders(upstreamResp, traceparent, undefined, "live-origin"),
   };
@@ -1316,6 +1330,25 @@ async function fetchSnapshotFresh(
       return { response: await triggerWarmup202(env, traceparent, "idem-edge-snapshot") };
     }
     if (!spansResp.ok || !ledgerResp.ok) {
+      await Promise.all([
+        spansResp.body?.cancel().catch(() => {}),
+        ledgerResp.body?.cancel().catch(() => {}),
+      ]);
+      if (spansResp.status >= 500 || ledgerResp.status >= 500) {
+        return {
+          response: fallbackJsonResponse(
+            {
+              schema: "actguard.v1",
+              source: "offline_simulator",
+              spans: simulateOfflineSpans(traceFilter || undefined, spansLimit),
+              ledger: simulateOfflineLedger(),
+            },
+            traceparent,
+            "origin-unreachable",
+            "offline-simulator",
+          ),
+        };
+      }
       return {
         response: jsonError(
           502,
@@ -1518,6 +1551,11 @@ async function handleProxiedOrFallback(
   if (isWarmupStatus(resp.status)) {
     await resp.body?.cancel().catch(() => {});
     return triggerWarmup202(env, traceparent, idemKey);
+  }
+
+  if (method === "GET" && resp.status >= 500) {
+    await resp.body?.cancel().catch(() => {});
+    return fallbackFactory("origin-unreachable");
   }
 
   return withTraceAndCacheHeaders(resp, traceparent, "no-store", "live-origin");

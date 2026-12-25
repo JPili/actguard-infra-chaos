@@ -1,0 +1,70 @@
+name: Action Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  test-action:
+    name: Test Reusable Root action.yml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run all presets via root action
+        id: chaos_all
+        uses: ./
+        with:
+          preset: "all"
+          seed: "42"
+          cases: "5"
+
+      - name: Verify outputs and zero workspace bytecode
+        env:
+          REPORT_JSON: ${{ steps.chaos_all.outputs.report_json }}
+          PASSED: ${{ steps.chaos_all.outputs.passed }}
+          REWARD: ${{ steps.chaos_all.outputs.reward }}
+        run: |
+          set -euo pipefail
+          if [ "$PASSED" != "true" ] || [ "$REWARD" != "1" ]; then
+            echo "Unexpected action outputs: passed=$PASSED reward=$REWARD"
+            exit 1
+          fi
+          python3 -B - <<'PY'
+          import json, os
+          report = json.loads(os.environ["REPORT_JSON"])
+          assert report["schema"] == "actguard.chaos_guard.v1"
+          assert report["passed"] is True
+          assert len(report["presets"]) == 5
+          assert len(report["rlvr"]) == 5
+          assert report["ledger_verify"]["chain_intact"] is True
+          assert report["ledger_verify"]["total_events"] == 3
+          print("action-test JSON report verified:", report["version"])
+          PY
+          count=$(find . -path './.git' -prune -o \( -name '__pycache__' -o -name '*.pyc' \) -print | wc -l)
+          if [ "$count" -ne 0 ]; then
+            echo "ERROR: Found $count bytecode artifacts in caller workspace"
+            exit 1
+          fi
+
+      - name: Run single preset via root action
+        id: chaos_single
+        uses: ./
+        with:
+          preset: "preset-http-500-burst"
+          seed: "7"
+          cases: "3"
+
+      - name: Verify single preset output
+        run: |
+          test "${{ steps.chaos_single.outputs.passed }}" = "true"
+          test "${{ steps.chaos_single.outputs.reward }}" = "1"

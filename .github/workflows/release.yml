@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  verify-action:
+    name: Verify Root Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run reusable action smoke check
+        id: chaos
+        uses: ./
+        with:
+          preset: "all"
+          seed: "42"
+          cases: "5"
+
+      - name: Assert action outputs
+        run: |
+          test "${{ steps.chaos.outputs.passed }}" = "true"
+          test "${{ steps.chaos.outputs.reward }}" = "1"
+
+  build-and-release:
+    name: Build Package, Offline CLI Smoke & Publish Release
+    needs: [verify-action]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python3 -B -m pip install --no-cache-dir --no-compile build
+          mkdir -p release-artifacts
+          python3 -B -m build --outdir release-artifacts services/chaos-engine
+
+      - name: Verify chaos-guard wheel offline outside repo root
+        run: |
+          WHEEL_PATH=$(ls "${PWD}"/release-artifacts/actguard_chaos_engine-*.whl | head -n 1)
+          python3 -B -m venv /tmp/chaos-release-venv
+          /tmp/chaos-release-venv/bin/python3 -B -m pip install --no-cache-dir --no-compile "$WHEEL_PATH"
+          (
+            cd /tmp
+            /tmp/chaos-release-venv/bin/chaos-guard --version
+            /tmp/chaos-release-venv/bin/chaos-guard list-presets --format json
+            /tmp/chaos-release-venv/bin/chaos-guard run --preset all --seed 42 --cases 5 --format json > /tmp/chaos-smoke.json
+            python3 -B - <<'PY'
+            import json, pathlib
+            data = json.loads(pathlib.Path("/tmp/chaos-smoke.json").read_text(encoding="utf-8"))
+            assert data["schema"] == "actguard.chaos_guard.v1"
+            assert data["passed"] is True
+            assert len(data["presets"]) == 5
+            assert data["ledger_verify"]["chain_intact"] is True
+            print("Wheel offline smoke PASS:", data["version"])
+            PY
+          )
+
+      - name: Generate sha256sums.txt
+        working-directory: release-artifacts
+        run: |
+          sha256sum *.whl *.tar.gz > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-engine-dist
+          path: release-artifacts/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.whl
+            release-artifacts/*.tar.gz
+            release-artifacts/sha256sums.txt

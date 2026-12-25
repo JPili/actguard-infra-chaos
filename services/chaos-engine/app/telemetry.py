@@ -165,7 +165,7 @@ class PureHttpOtlpEmitter:
         if self._provider is None or not spans:
             return
         try:
-            tracer = self._provider.get_tracer("actguard.chaos_engine", "0.1.0")
+            tracer = self._provider.get_tracer("actguard.chaos_engine", "0.2.0")
             for sp in spans:
                 clean_attrs = redact_attributes(sp.attributes)
                 flat_attrs: dict[str, str | int | float | bool] = {

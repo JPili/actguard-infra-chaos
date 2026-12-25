@@ -18,9 +18,10 @@ help: ## Show available targets
 
 setup: ## Create lean Python .venv and install node dependencies (zero Chromium download)
 	@if [ ! -d "$(VENV_DIR)" ]; then $(PYTHON_SYS) -m venv $(VENV_DIR); fi
-	@$(VENV_PY) -m pip install --no-cache-dir -U pip
-	@if [ -f services/chaos-engine/pyproject.toml ]; then $(VENV_PY) -m pip install --no-cache-dir -e services/chaos-engine; fi
-	@if [ -f services/chaos-engine/requirements-dev.txt ]; then $(VENV_PY) -m pip install --no-cache-dir -r services/chaos-engine/requirements-dev.txt; fi
+	@$(VENV_PY) -m pip install --no-cache-dir --no-compile -U pip
+	@if [ -f services/chaos-engine/pyproject.toml ]; then $(VENV_PY) -m pip install --no-cache-dir --no-compile -e services/chaos-engine; fi
+	@if [ -f services/chaos-engine/requirements-dev.txt ]; then $(VENV_PY) -m pip install --no-cache-dir --no-compile -r services/chaos-engine/requirements-dev.txt; fi
+	@find "$(VENV_DIR)" \( -name '__pycache__' -o -name '*.pyc' \) -exec rm -rf {} + 2>/dev/null || true
 	@if [ -f edge/package.json ]; then cd edge && npm install --no-audit --no-fund; fi
 	@if [ -f web/package.json ]; then cd web && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund; fi
 

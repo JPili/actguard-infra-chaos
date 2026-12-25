@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "actguard-chaos-engine"
-version = "0.1.0"
+version = "0.2.0"
 description = "Exogenous deterministic chaos & eval engine with pure-HTTP OTLP and hash-chained VeriLedger."
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
@@ -21,6 +21,9 @@ dependencies = [
   "hypothesis>=6.100.0,<7.0.0",
 ]
 
+[project.scripts]
+chaos-guard = "app.cli:main"
+
 [project.optional-dependencies]
 chdb = [
   "chdb>=3.0.0,<4.0.0",
@@ -29,6 +32,9 @@ chdb = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["presets.v1.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

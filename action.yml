@@ -1,0 +1,95 @@
+name: "ActGuard Chaos Guard"
+description: "Run deterministic exogenous chaos scenarios, Hypothesis RLVR invariants, and SHA-256 VeriLedger verification offline."
+author: "JPili"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  preset:
+    description: "Chaos preset ID to execute or 'all'"
+    required: false
+    default: "all"
+  seed:
+    description: "Deterministic Hypothesis PRNG seed"
+    required: false
+    default: "42"
+  cases:
+    description: "Hypothesis RLVR cases per preset (1..200)"
+    required: false
+    default: "10"
+  python-version:
+    description: "Python version for isolated chaos-guard runtime"
+    required: false
+    default: "3.12"
+
+outputs:
+  passed:
+    description: "Whether all selected presets, RLVR assertions, and ledger verification passed (true/false)"
+    value: ${{ steps.chaos-guard.outputs.passed }}
+  reward:
+    description: "Binary RLVR reward across selected presets (1 or 0)"
+    value: ${{ steps.chaos-guard.outputs.reward }}
+  report_json:
+    description: "Full JSON report emitted by chaos-guard"
+    value: ${{ steps.chaos-guard.outputs.report_json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install chaos-engine without bytecode
+      shell: bash
+      run: |
+        set -euo pipefail
+        export PYTHONDONTWRITEBYTECODE=1
+        VENV_DIR="${{ runner.temp }}/chaos-guard-venv"
+        python3 -B -m venv "$VENV_DIR"
+        "$VENV_DIR/bin/python3" -B -m pip install --no-cache-dir --no-compile --quiet "${{ github.action_path }}/services/chaos-engine"
+        find "$VENV_DIR" \( -name '__pycache__' -o -name '*.pyc' \) -exec rm -rf {} + 2>/dev/null || true
+
+    - name: Run chaos-guard offline check
+      id: chaos-guard
+      shell: bash
+      run: |
+        set -euo pipefail
+        export PYTHONDONTWRITEBYTECODE=1
+        VENV_DIR="${{ runner.temp }}/chaos-guard-venv"
+        REPORT_FILE="${{ runner.temp }}/chaos-guard-report.json"
+
+        set +e
+        "$VENV_DIR/bin/python3" -B -m app.cli run \
+          --preset "${{ inputs.preset }}" \
+          --seed "${{ inputs.seed }}" \
+          --cases "${{ inputs.cases }}" \
+          --format json > "$REPORT_FILE"
+        EXIT_CODE=$?
+        set -e
+
+        "$VENV_DIR/bin/python3" -B - "$REPORT_FILE" "$GITHUB_OUTPUT" <<'PY'
+        import json
+        import pathlib
+        import sys
+
+        report_path = pathlib.Path(sys.argv[1])
+        gh_out = pathlib.Path(sys.argv[2])
+        raw = report_path.read_text(encoding="utf-8").strip()
+        data = json.loads(raw) if raw else {"passed": False, "rlvr": []}
+        passed = bool(data.get("passed", False))
+        rlvr = data.get("rlvr") or []
+        reward = 1 if (passed and rlvr and all(int(r.get("reward", 0)) == 1 for r in rlvr)) else 0
+
+        with gh_out.open("a", encoding="utf-8") as fh:
+            fh.write(f"passed={'true' if passed else 'false'}\n")
+            fh.write(f"reward={reward}\n")
+            fh.write("report_json<<ACTGUARD_CHAOS_EOF\n")
+            fh.write(json.dumps(data, separators=(",", ":")) + "\n")
+            fh.write("ACTGUARD_CHAOS_EOF\n")
+        PY
+
+        exit "$EXIT_CODE"

@@ -1745,4 +1745,34 @@ describe("ActGuard Edge Gateway", () => {
       expect(resp.status).toBe(200);
     }
   });
+
+  it("falls back cleanly to Tier-2 HTTP 200 on upstream 500 degradation across read/snapshot routes", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: "internal_crash" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
+    ) as unknown as typeof fetch;
+
+    const { env } = createTestEdgeEnv();
+    const ctx = new MockExecutionContext();
+
+    for (const path of [
+      "/api/snapshot",
+      "/api/spans",
+      "/api/ledger",
+      "/api/ledger/verify",
+      "/api/analytics/chdb?query=Q1",
+    ]) {
+      const resp = await worker.fetch(
+        new Request(`https://actguard.example.com${path}`, {
+          headers: { "cf-connecting-ip": "198.51.100.240" },
+        }),
+        env,
+        ctx,
+      );
+      expect(resp.status).toBe(200);
+      expect(resp.headers.get("x-fallback-reason")).toBe("origin-unreachable");
+    }
+  });
 });

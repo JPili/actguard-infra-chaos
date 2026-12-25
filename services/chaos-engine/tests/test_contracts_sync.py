@@ -6,6 +6,9 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+import app.presets as presets_mod
 from app.models import (
     ChaosRunRequest,
     ChaosRunResponse,
@@ -44,6 +47,13 @@ def test_contracts_json_valid_and_synced() -> None:
 
     loaded_presets = list_presets()
     assert len(loaded_presets) == 5
+
+    # Verify bundled app/presets.v1.json matches contracts/presets.v1.json and fallback works
+    bundled_path = Path(presets_mod.__file__).resolve().with_name("presets.v1.json")
+    assert bundled_path.is_file()
+    assert bundled_path.read_text(encoding="utf-8") == (
+        contracts_dir / "presets.v1.json"
+    ).read_text(encoding="utf-8")
     for raw_p, loaded_p in zip(presets_doc["presets"], loaded_presets, strict=True):
         assert raw_p["preset_id"] == loaded_p.preset_id
         assert raw_p["fault_kind"] == loaded_p.fault_kind
@@ -181,3 +191,17 @@ def test_pydantic_models_serialize_exact_contract_fields() -> None:
     )
     assert re.match(r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$", run_resp.traceparent)
     assert Path(contracts_dir / "actguard.v1.json").is_file()
+
+
+def test_presets_bundled_fallback_when_contracts_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _missing_contracts() -> Path:
+        raise FileNotFoundError("contracts absent in wheel")
+
+    monkeypatch.setattr(presets_mod, "find_contracts_dir", _missing_contracts)
+    presets_mod.load_presets.cache_clear()
+    try:
+        fallback_presets = presets_mod.list_presets()
+        assert len(fallback_presets) == 5
+        assert {p.preset_id for p in fallback_presets} == set(PRESET_IDS)
+    finally:
+        presets_mod.load_presets.cache_clear()

@@ -52,10 +52,21 @@ def find_contracts_dir() -> Path:
     raise FileNotFoundError("Could not locate contracts/presets.v1.json")
 
 
+def _default_presets_path() -> Path:
+    """Locate contracts/presets.v1.json, falling back to packaged app/presets.v1.json."""
+    try:
+        return find_contracts_dir() / "presets.v1.json"
+    except FileNotFoundError:
+        bundled = Path(__file__).resolve().with_name("presets.v1.json")
+        if bundled.is_file():
+            return bundled
+        raise
+
+
 @lru_cache(maxsize=4)
 def load_presets(presets_path: str | None = None) -> dict[str, PresetDefinition]:
-    """Load and index all 5 presets from contracts/presets.v1.json."""
-    path = Path(presets_path) if presets_path else find_contracts_dir() / "presets.v1.json"
+    """Load and index all 5 presets from contracts/presets.v1.json or packaged fallback."""
+    path = Path(presets_path) if presets_path else _default_presets_path()
     raw = json.loads(path.read_text(encoding="utf-8"))
     if raw.get("schema") != "actguard.presets.v1":
         raise ValueError(f"Unexpected presets schema: {raw.get('schema')}")

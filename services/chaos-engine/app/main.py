@@ -165,7 +165,7 @@ def create_app(
 
     fastapi_app = FastAPI(
         title="ActGuard Exogenous Chaos Engine",
-        version="0.1.0",
+        version="0.2.0",
         lifespan=lifespan,
     )
     fastapi_app.state.settings = cfg
