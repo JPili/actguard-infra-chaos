@@ -59,15 +59,7 @@ jobs:
             /tmp/chaos-release-venv/bin/chaos-guard --version
             /tmp/chaos-release-venv/bin/chaos-guard list-presets --format json
             /tmp/chaos-release-venv/bin/chaos-guard run --preset all --seed 42 --cases 5 --format json > /tmp/chaos-smoke.json
-            python3 -B - <<'PY'
-            import json, pathlib
-            data = json.loads(pathlib.Path("/tmp/chaos-smoke.json").read_text(encoding="utf-8"))
-            assert data["schema"] == "actguard.chaos_guard.v1"
-            assert data["passed"] is True
-            assert len(data["presets"]) == 5
-            assert data["ledger_verify"]["chain_intact"] is True
-            print("Wheel offline smoke PASS:", data["version"])
-            PY
+            python3 -B -c 'import json, pathlib; data = json.loads(pathlib.Path("/tmp/chaos-smoke.json").read_text(encoding="utf-8")); assert data["schema"] == "actguard.chaos_guard.v1" and data["passed"] is True and len(data["presets"]) == 5 and data["ledger_verify"]["chain_intact"] is True; print("Wheel offline smoke PASS:", data["version"])'
           )
 
       - name: Generate sha256sums.txt
